@@ -120,6 +120,17 @@ Só chaves **públicas**. Nunca use `service_role`, senha do banco ou chaves pri
 4. Faça a configuração do Supabase (acima), abra a URL no celular, crie a conta, confirme o e-mail e rode **Mais → Diagnóstico**.
 5. Para instalar: menu do navegador → *Adicionar à tela inicial*.
 
+## Documentação do projeto
+
+- `docs/AUDITORIA.md`: diagnóstico real (funciona / parcial / ausente), riscos e plano por etapas.
+- `docs/PROGRESSO.md`: registro por etapa (o que foi feito, testes, pendências).
+- Núcleo de execução: `src/core/engine/` (Capability Registry, Permission Manager, Confirmation Manager, Action History, AI Router, Error Handler). `npm run test:engine` roda os testes da lógica com banco falso.
+- Voz: `src/voice/` (sessão, portas STT/TTS) e `src/features/voice/` (tela). `npm run test:voice` testa a lógica com portas falsas (não substitui teste em aparelho).
+
+## Verificação estrutural
+
+`npm run check:structure` (ou `node scripts/check-structure.mjs`, não precisa de npm install) confere: todos os imports `@/…` e relativos resolvem; **nenhum arquivo de `src/` é ignorado pelo `.gitignore`** (foi a causa de um erro de deploy: `android/` sem âncora ignorava `src/android/`; agora é `/android/`); módulos `@capacitor/*` só aparecem em `src/android/bridge/native.ts`; sem `service_role` nem chaves no código.
+
 ## Rodar localmente (opcional)
 
 ```
@@ -135,6 +146,7 @@ npm run build
 src/
 ├── app/                  (site)/ páginas públicas · app/ (o aplicativo) · api/core/ (JARVIS Core) · auth/callback · manifest
 ├── android/              ponte Android: registro, capacidades, comandos, Realtime, onboarding, atualização
+│   └── bridge/           contrato NativeBridge: web.ts (tudo indisponível) · native.ts (plugins Capacitor, só no APK) · index.ts (escolhe)
 ├── core/                 server.ts (auth por token + cliente com RLS) e coreClient.ts
 ├── components/           site/ (cabeçalho, rodapé) · Providers (auth, tema, service worker) e design system (ui)
 ├── config/               tema, cores, níveis de autonomia

@@ -31,6 +31,12 @@ export interface ToolDefinition {
   risk: RiskLevel;
   /** Se true, sempre pede confirmação, independentemente da autonomia. */
   requiresConfirmation: boolean;
+  /** Onde a ferramenta funciona. "android" = exige o aplicativo Android com aparelho online. Padrão: "any". */
+  platform?: "any" | "android";
+  /** Operação financeira/compra: exige confirmação individual por botão (nunca só por voz) e não é liberada por autonomia. */
+  financial?: boolean;
+  /** Módulo de dados alterado (para a interface atualizar). */
+  module?: string;
   /** False quando a integração real ainda não existe. A ferramenta nunca finge executar. */
   implemented: boolean;
   /** Texto exibido quando implemented = false. */

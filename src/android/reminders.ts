@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isNativeAndroid } from "./platform";
+import { getBridge } from "./bridge";
 
 /** id numérico estável a partir do UUID do lembrete (o Android exige inteiro). */
 function notificationId(uuid: string): number {
@@ -10,14 +10,12 @@ function notificationId(uuid: string): number {
 
 /**
  * Agenda notificações LOCAIS para os lembretes pendentes das próximas 48 h. Funciona com o app fechado
- * (o Android entrega o alarme local). Sem permissão de notificações, não agenda nada e não finge.
+ * (o Android entrega o alarme local). Sem permissão (ou fora do Android), não agenda nada e não finge.
  * Não é push remoto: lembretes criados depois só são agendados na próxima abertura do app.
  */
 export async function scheduleReminderNotifications(supabase: SupabaseClient, userId: string): Promise<number> {
-  if (!isNativeAndroid()) return 0;
-  const { LocalNotifications } = await import("@capacitor/local-notifications");
-  const perm = await LocalNotifications.checkPermissions();
-  if (perm.display !== "granted") return 0;
+  const bridge = await getBridge();
+  if (bridge.platform !== "android" || (await bridge.notifications.permission()) !== "granted") return 0;
   const now = new Date();
   const until = new Date(now.getTime() + 48 * 3_600_000);
   const { data, error } = await supabase
@@ -30,8 +28,8 @@ export async function scheduleReminderNotifications(supabase: SupabaseClient, us
     .order("remind_at", { ascending: true })
     .limit(60);
   if (error || !data?.length) return 0;
-  await LocalNotifications.schedule({
-    notifications: data.map((r) => ({ id: notificationId(String(r.id)), title: "Lembrete", body: String(r.message), schedule: { at: new Date(String(r.remind_at)), allowWhileIdle: true } })),
-  });
+  await bridge.notifications.schedule(
+    (data as Array<{ id: string; message: string; remind_at: string }>).map((r) => ({ id: notificationId(String(r.id)), title: "Lembrete", body: String(r.message), at: new Date(String(r.remind_at)) })),
+  );
   return data.length;
 }

@@ -8,6 +8,7 @@ function validIso(v: unknown): v is string {
 
 export const createReminder: ToolDefinition = {
   name: "create_reminder",
+  module: "reminders",
   description: "Cria um lembrete real na tabela reminders para uma data e hora específicas.",
   parameters: { message: "string (obrigatório)", remind_at: "ISO 8601 (obrigatório)" },
   permission: "reminders",
@@ -42,6 +43,7 @@ export const createReminder: ToolDefinition = {
 
 export const updateReminder: ToolDefinition = {
   name: "update_reminder",
+  module: "reminders",
   description: "Edita, ativa ou desativa um lembrete (localizado por id ou trecho da mensagem).",
   parameters: { match: "trecho da mensagem", id: "uuid (opcional)", message: "nova mensagem", remind_at: "ISO 8601", status: "pending|cancelled" },
   permission: "reminders",
@@ -67,6 +69,7 @@ export const updateReminder: ToolDefinition = {
 
 export const deleteReminder: ToolDefinition = {
   name: "delete_reminder",
+  module: "reminders",
   description: "Exclui um lembrete de forma definitiva. Sempre exige confirmação.",
   parameters: { match: "trecho da mensagem", id: "uuid (opcional)" },
   permission: "reminders",

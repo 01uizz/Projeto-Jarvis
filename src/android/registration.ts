@@ -1,18 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logDeviceEvent } from "@/services/devices";
 import type { Release } from "@/lib/releases";
+import { getBridge } from "./bridge";
+import type { AppInfo } from "./bridge";
 import { detectCapabilities } from "./capabilities";
 import { getDeviceIdentifier } from "./identity";
 
-export interface AppInfo {
-  versionName: string;
-  versionCode: number;
-}
+export type { AppInfo };
 
+/** Versão do app instalado. Só existe no Android: no navegador lança erro (o registro de aparelho não se aplica). */
 export async function getAppInfo(): Promise<AppInfo> {
-  const { App } = await import("@capacitor/app");
-  const info = await App.getInfo();
-  return { versionName: info.version, versionCode: Number(info.build) || 0 };
+  const info = await (await getBridge()).getAppInfo();
+  if (!info) throw new Error("Informações do aplicativo só existem no Android.");
+  return info;
 }
 
 export interface Registration {
@@ -25,8 +25,8 @@ export interface Registration {
 /** Registra (ou reconhece) este aparelho em `devices`. Aparelhos bloqueados/revogados não são reativados. */
 export async function registerDevice(supabase: SupabaseClient, userId: string): Promise<Registration> {
   const identifier = await getDeviceIdentifier();
-  const { Device } = await import("@capacitor/device");
-  const info = await Device.getInfo();
+  const info = await (await getBridge()).getDeviceInfo();
+  if (!info) throw new Error("Informações do aparelho só existem no Android.");
   const app = await getAppInfo();
   const fields = {
     device_name: `${info.manufacturer ?? ""} ${info.model ?? ""}`.trim() || "Android",

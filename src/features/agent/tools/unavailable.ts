@@ -58,6 +58,7 @@ export const paymentExecute: ToolDefinition = {
   parameters: { amount: "number", recipient: "string" },
   permission: "payments",
   risk: "high",
+  financial: true,
   requiresConfirmation: true,
   implemented: false,
   unavailableReason: `${NOT_CONNECTED} Nenhum pagamento foi feito e nenhum valor foi cobrado.`,

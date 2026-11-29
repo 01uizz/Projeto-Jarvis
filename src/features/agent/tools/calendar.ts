@@ -48,6 +48,7 @@ export const calendarRead: ToolDefinition = {
 
 export const calendarCreate: ToolDefinition = {
   name: "calendar_create",
+  module: "calendar",
   description: "Cria um evento real na tabela calendar_events (agenda interna).",
   parameters: {
     title: "string (obrigatório)",
@@ -89,6 +90,7 @@ export const calendarCreate: ToolDefinition = {
 
 export const calendarUpdate: ToolDefinition = {
   name: "calendar_update",
+  module: "calendar",
   description: "Edita um evento da agenda (localizado por id ou trecho do título).",
   parameters: { match: "trecho do título", id: "uuid (opcional)", title: "novo título", starts_at: "ISO 8601", ends_at: "ISO 8601", description: "string", location: "string" },
   permission: "calendar",
@@ -116,6 +118,7 @@ export const calendarUpdate: ToolDefinition = {
 
 export const calendarDelete: ToolDefinition = {
   name: "calendar_delete",
+  module: "calendar",
   description: "Exclui um evento da agenda de forma definitiva. Sempre exige confirmação.",
   parameters: { match: "trecho do título", id: "uuid (opcional)" },
   permission: "calendar",

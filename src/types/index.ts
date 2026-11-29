@@ -26,6 +26,8 @@ export interface PendingConfirmation {
   tool: string;
   summary: string;
   status: "pending" | "confirmed" | "cancelled";
+  /** Operação financeira/compra: só o botão da tela confirma. */
+  financial?: boolean;
 }
 
 export type TaskPriority = "low" | "medium" | "high";

@@ -1,10 +1,25 @@
-import { Capacitor } from "@capacitor/core";
+/**
+ * Detecção de plataforma. Sem importar nenhum módulo nativo: lê apenas o objeto global que o Capacitor injeta
+ * dentro do APK. No navegador (e no servidor) devolve false.
+ */
+export type Platform = "android" | "web";
 
-/** True somente dentro do aplicativo Android (Capacitor). No navegador/PWA o aparelho NÃO é registrado como Android. */
-export function isNativeAndroid(): boolean {
+interface CapacitorGlobal {
+  isNativePlatform?: () => boolean;
+  getPlatform?: () => string;
+}
+
+export function getPlatform(): Platform {
+  if (typeof window === "undefined") return "web";
+  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
   try {
-    return typeof window !== "undefined" && Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+    return cap?.isNativePlatform?.() === true && cap.getPlatform?.() === "android" ? "android" : "web";
   } catch {
-    return false;
+    return "web";
   }
+}
+
+/** True somente dentro do aplicativo Android. No navegador/PWA o aparelho NÃO é registrado como Android. */
+export function isNativeAndroid(): boolean {
+  return getPlatform() === "android";
 }

@@ -1,12 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { friendlyError } from "@/lib/errors";
-import { writeAudit } from "@/services/audit";
+import { ActionError, ActionHistory, ConfirmationManager, PermissionManager, capabilityRegistry, createDefaultRouter, toActionError } from "@/core/engine";
+import type { ConfirmationChannel } from "@/core/engine";
 import type { AuditOrigin } from "@/services/audit";
-import { createConfirmation, getConfirmation, resolveConfirmation } from "@/services/confirmations";
-import { getAutonomy, hasPermission } from "@/services/permissions";
 import type { ActionSummary, PendingConfirmation } from "@/types";
-import { rulesProvider } from "./rulesProvider";
-import { getTool } from "./tools";
 import type { AIProvider, ToolDefinition, ToolParams } from "./types";
 
 export interface AgentResponse {
@@ -15,120 +11,105 @@ export interface AgentResponse {
   confirmation: PendingConfirmation | null;
   /** Módulos de dados alterados, para a interface atualizar o estado. */
   changed?: string[];
+  /** A confirmação continua pendente (ex.: financeiro tentado por voz/texto: só o botão vale). */
+  keepPending?: boolean;
 }
 
-const TOOL_MODULE: Record<string, string> = {
-  create_task: "tasks",
-  update_task: "tasks",
-  delete_task: "tasks",
-  create_reminder: "reminders",
-  update_reminder: "reminders",
-  delete_reminder: "reminders",
-  calendar_create: "calendar",
-  calendar_update: "calendar",
-  calendar_delete: "calendar",
-  memory_save: "memory",
-};
-
+/**
+ * Action Engine. Fluxo (o mesmo para texto e voz):
+ * pedido → AI Router (interpreta) → Capability Registry (existe? integração real?) → Permission Manager (autonomia, permissão, risco)
+ * → Confirmation Manager (se necessário) → execução real → Action History → resposta.
+ * Nada é dado como concluído sem o resultado real da ferramenta.
+ */
 export class Agent {
+  private permissions: PermissionManager;
+  private confirmations: ConfirmationManager;
+  private history: ActionHistory;
+
   constructor(
     private supabase: SupabaseClient,
     private userId: string,
-    private provider: AIProvider = rulesProvider,
-  ) {}
+    private provider: AIProvider = createDefaultRouter(),
+  ) {
+    this.permissions = new PermissionManager(supabase, userId);
+    this.confirmations = new ConfirmationManager(supabase, userId);
+    this.history = new ActionHistory(supabase, userId);
+  }
 
-  /** Fluxo: intenção → ferramenta → autonomia → integração → permissão → confirmação → execução real → resposta → auditoria. */
   async handle(message: string): Promise<AgentResponse> {
     const now = new Date();
     let plan;
     try {
       plan = await this.provider.plan(message, { now });
     } catch (e) {
-      return { text: friendlyError(e, "Não consegui interpretar esse pedido agora. Tente novamente."), actions: [], confirmation: null };
+      return this.fail(e, "Não consegui interpretar esse pedido agora. Tente novamente.");
     }
     if (plan.kind === "reply") return { text: plan.text, actions: [], confirmation: null };
 
-    const tool = getTool(plan.tool);
+    const tool = capabilityRegistry.get(plan.tool);
     if (!tool) return { text: "Essa ação não existe no meu conjunto de ferramentas.", actions: [], confirmation: null };
 
-    const blocked = await this.gate(tool, plan.params, message, "chat");
-    if (blocked) return blocked;
+    try {
+      const decision = await this.permissions.decide(tool, plan.confirm);
+      if (decision.kind === "deny") return this.deny(tool, plan.params, message, "chat", "denied", decision.message);
+      if (decision.kind === "unavailable") return this.deny(tool, plan.params, message, "chat", "unavailable", decision.message);
+      if (decision.kind === "allow") return await this.run(tool, plan.params, message, "chat");
 
-    const autonomy = await getAutonomy(this.supabase, this.userId);
-    const needsConfirm =
-      Boolean(plan.confirm) || tool.requiresConfirmation || tool.risk === "high" || (tool.risk === "medium" && autonomy < 2);
-
-    if (needsConfirm) {
-      try {
-        const summary = plan.question ?? tool.describe(plan.params);
-        const stored = await createConfirmation(this.supabase, this.userId, tool.name, plan.params, summary);
-        await writeAudit(this.supabase, { userId: this.userId, action: message, tool: tool.name, status: "pending_confirmation", origin: "chat", result: summary });
-        const confirmation: PendingConfirmation = { id: stored.id, tool: tool.name, summary, status: "pending" };
-        return {
-          text: plan.question ? `${plan.question}\nResponda "sim" ou use os botões abaixo.` : `Posso executar esta ação?\n${summary}\nResponda "sim" ou use os botões abaixo.`,
-          actions: [{ tool: tool.name, status: "pending_confirmation", summary }],
-          confirmation,
-        };
-      } catch (e) {
-        return { text: friendlyError(e), actions: [], confirmation: null };
-      }
+      const summary = plan.question ?? tool.describe(plan.params);
+      const stored = await this.confirmations.create(tool.name, plan.params, summary);
+      await this.history.record({ action: message, tool: tool.name, status: "pending_confirmation", origin: "chat", result: summary });
+      const how = tool.financial ? "Por segurança, confirme usando o botão na tela." : 'Responda "sim" ou use os botões abaixo.';
+      return {
+        text: plan.question ? `${plan.question}\n${how}` : `Posso executar esta ação?\n${summary}\n${how}`,
+        actions: [{ tool: tool.name, status: "pending_confirmation", summary }],
+        confirmation: { id: stored.id, tool: tool.name, summary, status: "pending", financial: Boolean(tool.financial) },
+      };
+    } catch (e) {
+      return this.fail(e);
     }
-
-    return this.run(tool, plan.params, message, "chat");
   }
 
-  /** Resolve uma confirmação pendente (Confirmar / Cancelar, ou "sim"/"não" no chat). */
-  async resolve(confirmationId: string, approve: boolean): Promise<AgentResponse> {
+  /**
+   * Resolve uma confirmação pendente. `channel` diz como o usuário respondeu: "button" (tela), "text" ou "voice".
+   * Confirmações financeiras só valem pelo botão.
+   */
+  async resolve(confirmationId: string, approve: boolean, channel: ConfirmationChannel = "button"): Promise<AgentResponse> {
     try {
-      const stored = await getConfirmation(this.supabase, this.userId, confirmationId);
-      if (!stored || stored.status !== "pending") {
-        return { text: "Essa confirmação não está mais disponível.", actions: [], confirmation: null };
-      }
-      const tool = getTool(stored.tool);
+      const pending = await this.confirmations.get(confirmationId);
+      const tool = pending ? capabilityRegistry.get(pending.tool) : undefined;
+      const stored = await this.confirmations.consume(confirmationId, approve && Boolean(tool), { financial: Boolean(tool?.financial), channel });
+
       if (!approve || !tool) {
-        await resolveConfirmation(this.supabase, this.userId, confirmationId, "cancelled");
-        await writeAudit(this.supabase, { userId: this.userId, action: "confirmação cancelada", tool: stored.tool, status: "cancelled", origin: "confirmation", result: stored.summary });
+        await this.history.record({ action: "confirmação cancelada", tool: stored.tool, status: "cancelled", origin: "confirmation", result: stored.summary });
         return { text: "Tudo bem, cancelei essa ação. Nada foi alterado.", actions: [{ tool: stored.tool, status: "cancelled", summary: stored.summary }], confirmation: null };
       }
-      const blocked = await this.gate(tool, stored.params, "confirmação", "confirmation");
-      if (blocked) {
-        await resolveConfirmation(this.supabase, this.userId, confirmationId, "cancelled");
-        return blocked;
-      }
-      await resolveConfirmation(this.supabase, this.userId, confirmationId, "confirmed");
-      return this.run(tool, stored.params, "confirmação", "confirmation");
+      // A permissão pode ter mudado entre a pergunta e o "sim": confere de novo. Os parâmetros são os GUARDADOS na confirmação.
+      const decision = await this.permissions.recheck(tool);
+      if (decision.kind === "deny") return this.deny(tool, stored.params, "confirmação", "confirmation", "denied", decision.message);
+      if (decision.kind === "unavailable") return this.deny(tool, stored.params, "confirmação", "confirmation", "unavailable", decision.message);
+      return await this.run(tool, stored.params, "confirmação", "confirmation");
     } catch (e) {
-      return { text: friendlyError(e), actions: [], confirmation: null };
+      const res = this.fail(e);
+      if (e instanceof ActionError && e.code === "confirmation_channel") res.keepPending = true;
+      return res;
     }
   }
 
-  /** Autonomia, disponibilidade da integração e permissões. Retorna uma resposta se a ação deve parar aqui. */
-  private async gate(tool: ToolDefinition, params: ToolParams, action: string, origin: AuditOrigin): Promise<AgentResponse | null> {
-    const deny = async (status: "denied" | "unavailable", text: string): Promise<AgentResponse> => {
-      await writeAudit(this.supabase, { userId: this.userId, action, tool: tool.name, status, origin, result: text });
-      return { text, actions: [{ tool: tool.name, status, summary: tool.describe(params) }], confirmation: null };
-    };
+  private async deny(tool: ToolDefinition, params: ToolParams, action: string, origin: AuditOrigin, status: "denied" | "unavailable", text: string): Promise<AgentResponse> {
+    await this.history.record({ action, tool: tool.name, status, origin, result: text });
+    return { text, actions: [{ tool: tool.name, status, summary: tool.describe(params) }], confirmation: null };
+  }
 
-    const autonomy = await getAutonomy(this.supabase, this.userId);
-    if (autonomy === 0) {
-      return deny("denied", "Estou no Nível 0 (somente conversa), então não executei nada. Você pode aumentar a autonomia em Mais → IA e autonomia.");
-    }
-    if (!tool.implemented) {
-      return deny("unavailable", tool.unavailableReason ?? "Essa integração ainda não está conectada. Nada foi executado.");
-    }
-    const allowed = await hasPermission(this.supabase, this.userId, tool.permission);
-    if (!allowed) {
-      return deny("denied", "Essa permissão está desativada. Você pode ativá-la em Mais → Permissões.");
-    }
-    return null;
+  private fail(e: unknown, fallback?: string): AgentResponse {
+    const err = e instanceof ActionError ? e : toActionError(e);
+    return { text: fallback && err.code === "execution_failed" ? fallback : err.userMessage, actions: [], confirmation: null };
   }
 
   private async run(tool: ToolDefinition, params: ToolParams, action: string, origin: AuditOrigin): Promise<AgentResponse> {
     try {
       const result = await tool.execute(params, { supabase: this.supabase, userId: this.userId, now: new Date() });
       const status = result.status ?? (result.ok ? "success" : "error");
-      await writeAudit(this.supabase, {
-        userId: this.userId,
+      await this.history.record({
         action,
         tool: tool.name,
         status,
@@ -137,26 +118,16 @@ export class Agent {
         error: result.ok ? undefined : result.message,
         metadata: { params },
       });
-      const module = TOOL_MODULE[tool.name];
       return {
         text: result.message,
         actions: [{ tool: tool.name, status, summary: tool.describe(params) }],
         confirmation: null,
-        changed: result.ok && module ? [module] : [],
+        changed: result.ok && tool.module ? [tool.module] : [],
       };
     } catch (e) {
-      const text = friendlyError(e);
-      await writeAudit(this.supabase, {
-        userId: this.userId,
-        action,
-        tool: tool.name,
-        status: "error",
-        origin,
-        result: text,
-        error: e instanceof Error ? e.message : String(e),
-        metadata: { params },
-      });
-      return { text, actions: [{ tool: tool.name, status: "error", summary: tool.describe(params) }], confirmation: null };
+      const err = toActionError(e);
+      await this.history.record({ action, tool: tool.name, status: "error", origin, result: err.userMessage, error: e instanceof Error ? e.message : String(e), metadata: { params } });
+      return { text: err.userMessage, actions: [{ tool: tool.name, status: "error", summary: tool.describe(params) }], confirmation: null };
     }
   }
 }

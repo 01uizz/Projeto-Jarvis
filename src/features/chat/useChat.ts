@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/Providers";
 import { coreClient } from "@/core/coreClient";
+import { parseConfirmationReply } from "@/core/engine/confirmationManager";
+import type { ConfirmationChannel } from "@/core/engine/confirmationManager";
 import type { AgentResponse } from "@/features/agent/agent";
 import { friendlyError } from "@/lib/errors";
 import { getOrCreateConversation, loadMessages, saveMessage, startNewConversation, updateMessageMetadata } from "@/services/conversations";
 import type { ChatMessage } from "@/types";
 
-const YES = /^(sim|s|pode|pode sim|claro|isso|isso mesmo|confirmo|confirmar|confirma|ok|pode criar|pode fazer|vai|faça|faz)[.!]?$/i;
-const NO = /^(n[ãa]o|n|cancela|cancelar|deixa|deixa pra l[áa]|esquece|n[ãa]o precisa)[.!]?$/i;
 
 export function useChat() {
   const { supabase, user } = useAuth();
@@ -51,10 +51,14 @@ export function useChat() {
   );
 
   const resolveInternal = useCallback(
-    async (message: ChatMessage, approve: boolean) => {
+    async (message: ChatMessage, approve: boolean, channel: ConfirmationChannel = "button") => {
       const confirmation = message.metadata?.confirmation;
       if (!supabase || !user || !confirmation) return;
-      const res = await coreClient.resolve(supabase, confirmation.id, approve);
+      const res = await coreClient.resolve(supabase, confirmation.id, approve, channel);
+      if (res.keepPending) {
+        await appendAssistant(res);
+        return;
+      }
       const updated = { ...message.metadata, confirmation: { ...confirmation, status: approve ? ("confirmed" as const) : ("cancelled" as const) } };
       await updateMessageMetadata(supabase, user.id, message.id, updated);
       setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, metadata: updated } : m)));
@@ -75,8 +79,9 @@ export function useChat() {
 
         // "Sim" / "Não" respondem à confirmação pendente mais recente
         const pending = [...messages].reverse().find((m) => m.role === "assistant" && m.metadata?.confirmation?.status === "pending");
-        if (pending && (YES.test(content) || NO.test(content))) {
-          await resolveInternal(pending, YES.test(content));
+        const reply = pending ? parseConfirmationReply(content, "text") : "ambiguous";
+        if (pending && reply !== "ambiguous") {
+          await resolveInternal(pending, reply === "yes", "text");
         } else {
           await appendAssistant(await coreClient.message(supabase, content));
         }

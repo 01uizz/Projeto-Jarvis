@@ -4,6 +4,7 @@
  * pode substituir esta classe mantendo os mesmos estados e callbacks.
  */
 
+import { BridgeError, getBridge } from "@/android/bridge";
 import { isNativeAndroid } from "@/android/platform";
 
 /** idle=parado · listening=OUVINDO · processing=PROCESSANDO · speaking=RESPONDENDO · error=ERRO · denied=SEM PERMISSÃO · unsupported=INDISPONÍVEL */
@@ -100,36 +101,28 @@ export class VoiceService {
     this.callbacks.onState(state, detail);
   }
 
-  /** Reconhecimento nativo do Android (plugin Capacitor). Pede a permissão do microfone sob demanda. */
+  /** Reconhecimento nativo do Android pela ponte da plataforma. Pede a permissão do microfone sob demanda. */
   private async startNative(): Promise<void> {
     try {
-      const { SpeechRecognition } = await import("@capacitor-community/speech-recognition");
-      const avail = await SpeechRecognition.available().catch(() => ({ available: false }));
-      if (!avail.available) {
+      const bridge = await getBridge();
+      if (!(await bridge.speech.available())) {
         this.set("unsupported", "Este aparelho não tem um serviço de reconhecimento de voz disponível (instale ou ative o Google).");
         return;
       }
-      let perm = (await SpeechRecognition.checkPermissions()).speechRecognition;
-      if (perm !== "granted") perm = (await SpeechRecognition.requestPermissions()).speechRecognition;
-      if (perm !== "granted") {
+      if ((await bridge.speech.permission()) !== "granted" && (await bridge.speech.requestPermission()) !== "granted") {
         this.set("denied", "Sem permissão do microfone. Libere em Configurações do Android → Apps → JARVIS → Permissões.");
         return;
       }
       this.set("listening");
-      const res = await SpeechRecognition.start({ language: this.lang, maxResults: 1, prompt: "Fale com o JARVIS", partialResults: false, popup: false });
-      const text = (res.matches?.[0] ?? "").trim();
-      if (!text) {
-        this.set("error", describeVoiceError("no-speech"));
-        return;
-      }
+      const text = await bridge.speech.listen(this.lang);
       this.set("processing");
       this.callbacks.onFinal(text);
       this.set("success");
     } catch (e) {
       console.error("[JARVIS] voz nativa", e);
-      const msg = e instanceof Error ? e.message.toLowerCase() : "";
-      if (msg.includes("permission")) this.set("denied", "Sem permissão do microfone.");
-      else if (msg.includes("no match") || msg.includes("no speech")) this.set("error", describeVoiceError("no-speech"));
+      if (e instanceof BridgeError && e.code === "permission_denied") this.set("denied", "Sem permissão do microfone.");
+      else if (e instanceof BridgeError && e.code === "unavailable") this.set("unsupported", e.message);
+      else if (e instanceof BridgeError && e.code === "no_speech") this.set("error", describeVoiceError("no-speech"));
       else this.set("error", describeVoiceError("unknown"));
     }
   }
@@ -195,7 +188,7 @@ export class VoiceService {
 
   stop(): void {
     if (isNativeAndroid()) {
-      void import("@capacitor-community/speech-recognition").then(({ SpeechRecognition }) => SpeechRecognition.stop()).catch(() => undefined);
+      void getBridge().then((b) => b.speech.stop()).catch(() => undefined);
       return;
     }
     this.recognition?.stop();

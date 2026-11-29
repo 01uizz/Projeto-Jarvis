@@ -1,5 +1,6 @@
 import type { CapabilityKey } from "@/lib/schema";
-import { isNativeAndroid } from "./platform";
+import { getBridge } from "./bridge";
+import type { PermissionState } from "./bridge";
 
 export interface DetectedCapability {
   capability: CapabilityKey;
@@ -9,24 +10,16 @@ export interface DetectedCapability {
 }
 
 const NOT_IMPLEMENTED = "Ainda não implementado nesta versão do aplicativo.";
-
-type PermState = "granted" | "denied" | "prompt" | "prompt-with-rationale" | string;
-
-async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    console.error("[JARVIS] capability", e);
-    return fallback;
-  }
-}
+const ANDROID_ONLY = "Disponível apenas no aplicativo Android.";
 
 /**
- * Detecta o que o aparelho REALMENTE consegue fazer agora. Nada é marcado como disponível sem verificação:
- * o que não existe ou não foi implementado fica available=false com o motivo em metadata.reason.
+ * Detecta o que o aparelho REALMENTE consegue fazer agora, pela ponte da plataforma. No navegador a ponte web
+ * responde "indisponível", então nada é marcado como disponível sem verificação. O que não existe ou não foi
+ * implementado fica available=false com o motivo em metadata.reason.
  */
 export async function detectCapabilities(): Promise<DetectedCapability[]> {
-  const native = isNativeAndroid();
+  const bridge = await getBridge();
+  const native = bridge.platform === "android";
   const out: DetectedCapability[] = [];
   const add = (capability: CapabilityKey, available: boolean, permission_granted: boolean, metadata: Record<string, unknown> = {}) =>
     out.push({ capability, available, permission_granted: available && permission_granted, metadata });
@@ -34,27 +27,17 @@ export async function detectCapabilities(): Promise<DetectedCapability[]> {
   add("android_device", native, native, native ? {} : { reason: "Não está rodando no aplicativo Android." });
 
   if (native) {
-    const { SpeechRecognition } = await import("@capacitor-community/speech-recognition");
-    const sttAvailable = await safe(async () => (await SpeechRecognition.available()).available, false);
-    const mic: PermState = await safe(async () => (await SpeechRecognition.checkPermissions()).speechRecognition, "denied");
-    add("microphone", sttAvailable, mic === "granted", sttAvailable ? { permission: mic } : { reason: "Reconhecimento de voz indisponível neste aparelho." });
-    add("speech_recognition", sttAvailable, mic === "granted", sttAvailable ? { engine: "android" } : { reason: "Serviço de reconhecimento de voz não encontrado." });
-
-    const { LocalNotifications } = await import("@capacitor/local-notifications");
-    const notif: PermState = await safe(async () => (await LocalNotifications.checkPermissions()).display, "denied");
+    const stt = await bridge.speech.available();
+    const mic: PermissionState = await bridge.speech.permission();
+    add("microphone", stt, mic === "granted", stt ? { permission: mic } : { reason: "Reconhecimento de voz indisponível neste aparelho." });
+    add("speech_recognition", stt, mic === "granted", stt ? { engine: "android" } : { reason: "Serviço de reconhecimento de voz não encontrado." });
+    const notif = await bridge.notifications.permission();
     add("notifications", true, notif === "granted", { permission: notif, kind: "local" });
-
-    const { Geolocation } = await import("@capacitor/geolocation");
-    const loc: PermState = await safe(async () => (await Geolocation.checkPermissions()).location, "denied");
+    const loc = await bridge.location.permission();
     add("location", true, loc === "granted", { permission: loc });
-
     add("app_launch", true, true, { note: "Não exige permissão do Android; apps precisam estar instalados." });
   } else {
-    add("microphone", false, false, { reason: "Disponível apenas no aplicativo Android." });
-    add("speech_recognition", false, false, { reason: "Disponível apenas no aplicativo Android." });
-    add("notifications", false, false, { reason: "Disponível apenas no aplicativo Android." });
-    add("location", false, false, { reason: "Disponível apenas no aplicativo Android." });
-    add("app_launch", false, false, { reason: "Disponível apenas no aplicativo Android." });
+    for (const key of ["microphone", "speech_recognition", "notifications", "location", "app_launch"] as const) add(key, false, false, { reason: ANDROID_ONLY });
   }
 
   const tts = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -69,22 +52,10 @@ export async function detectCapabilities(): Promise<DetectedCapability[]> {
 
 export type RequestableCapability = "microphone" | "notifications" | "location";
 
-/** Pede a permissão real ao Android. Retorna true somente se o usuário concedeu. */
+/** Pede a permissão real ao Android. Retorna true somente se o usuário concedeu (sempre false no navegador). */
 export async function requestCapabilityPermission(cap: RequestableCapability): Promise<boolean> {
-  if (!isNativeAndroid()) return false;
-  try {
-    if (cap === "microphone") {
-      const { SpeechRecognition } = await import("@capacitor-community/speech-recognition");
-      return (await SpeechRecognition.requestPermissions()).speechRecognition === "granted";
-    }
-    if (cap === "notifications") {
-      const { LocalNotifications } = await import("@capacitor/local-notifications");
-      return (await LocalNotifications.requestPermissions()).display === "granted";
-    }
-    const { Geolocation } = await import("@capacitor/geolocation");
-    return (await Geolocation.requestPermissions({ permissions: ["location"] })).location === "granted";
-  } catch (e) {
-    console.error("[JARVIS] request permission", e);
-    return false;
-  }
+  const bridge = await getBridge();
+  if (bridge.platform !== "android") return false;
+  const state = cap === "microphone" ? await bridge.speech.requestPermission() : cap === "notifications" ? await bridge.notifications.requestPermission() : await bridge.location.requestPermission();
+  return state === "granted";
 }

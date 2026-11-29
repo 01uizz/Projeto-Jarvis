@@ -7,6 +7,7 @@ const PRIORITIES: TaskPriority[] = ["low", "medium", "high"];
 
 export const createTask: ToolDefinition = {
   name: "create_task",
+  module: "tasks",
   description: "Cria uma tarefa real na tabela tasks, com prazo, prioridade e categoria opcionais. Registra a origem como agente.",
   parameters: { title: "string (obrigatório)", due_at: "ISO 8601 (opcional)", priority: "low|medium|high (opcional)", category: "string (opcional)" },
   permission: "tasks",
@@ -61,6 +62,7 @@ export const listTasks: ToolDefinition = {
 
 export const updateTask: ToolDefinition = {
   name: "update_task",
+  module: "tasks",
   description: "Edita, conclui ou reabre uma tarefa existente (localizada por id ou trecho do título).",
   parameters: { match: "trecho do título", id: "uuid (opcional)", title: "novo título", due_at: "ISO 8601", priority: "low|medium|high", status: "pending|done" },
   permission: "tasks",
@@ -94,6 +96,7 @@ export const updateTask: ToolDefinition = {
 
 export const deleteTask: ToolDefinition = {
   name: "delete_task",
+  module: "tasks",
   description: "Exclui uma tarefa de forma definitiva. Sempre exige confirmação.",
   parameters: { match: "trecho do título", id: "uuid (opcional)" },
   permission: "tasks",

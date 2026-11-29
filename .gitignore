@@ -15,8 +15,9 @@ next-env.d.ts
 .DS_Store
 npm-debug.log*
 
-# Android (gerado no CI, não versionar)
+# Android (gerado no CI, não versionar). Âncora "/": só a pasta android/ da RAIZ.
+# Sem a âncora, "android/" também ignoraria src/android/ (o código da ponte Android).
 /android/
-capacitor.config.json
+/capacitor.config.json
 *.keystore
 *.jks

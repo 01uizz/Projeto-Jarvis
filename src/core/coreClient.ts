@@ -26,7 +26,7 @@ async function call<T>(supabase: SupabaseClient, path: string, init: RequestInit
 
 export const coreClient = {
   message: (supabase: SupabaseClient, message: string) => call<AgentResponse>(supabase, "/api/core/message", { method: "POST", body: JSON.stringify({ message }) }),
-  resolve: (supabase: SupabaseClient, confirmationId: string, approve: boolean) =>
-    call<AgentResponse>(supabase, "/api/core/resolve", { method: "POST", body: JSON.stringify({ confirmationId, approve }) }),
+  resolve: (supabase: SupabaseClient, confirmationId: string, approve: boolean, channel: "button" | "text" | "voice" = "button") =>
+    call<AgentResponse>(supabase, "/api/core/resolve", { method: "POST", body: JSON.stringify({ confirmationId, approve, channel }) }),
   ping: (supabase: SupabaseClient) => call<{ ok: boolean; time: string }>(supabase, "/api/core/ping", { method: "GET", timeoutMs: 10_000 }),
 };

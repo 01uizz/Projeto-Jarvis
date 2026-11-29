@@ -13,6 +13,7 @@ export function inferMemoryType(text: string): string {
 
 export const memorySave: ToolDefinition = {
   name: "memory_save",
+  module: "memory",
   description: "Salva uma informação fornecida pelo usuário na tabela memories, com tipo e origem.",
   parameters: { content: "string (obrigatório)", category: `um de: ${MEMORY_TYPES.join(", ")} (opcional; inferido se ausente)` },
   permission: "memory",
