@@ -1,0 +1,21 @@
+name: Aplicar ZIP
+on:
+  push:
+    branches: [etapa-2-voz]
+    paths: ["JARVIS.zip"]
+permissions:
+  contents: write
+jobs:
+  aplicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          unzip -oq JARVIS.zip -d /tmp/z
+          rsync -a --exclude='.git' /tmp/z/JARVIS/ ./
+          rm JARVIS.zip
+          git config user.name "01uizz"
+          git config user.email "0001150601@senaimgaluno.com.br"
+          git add -A
+          git commit -m "feat: Etapas 0-2 (engine, ponte Android, voz)" || exit 0
+          git push
