@@ -11,12 +11,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          ls ./*.zip >/dev/null 2>&1 || { echo "Sem ZIP para aplicar."; exit 0; }
           Z="$(ls ./*.zip | head -1)"
+          rm -rf /tmp/z && mkdir /tmp/z
           unzip -oq "$Z" -d /tmp/z
           rsync -a --exclude='.git' /tmp/z/JARVIS/ ./
+          # Remove os arquivos listados em REMOVER.txt (o rsync sozinho não apaga nada).
+          if [ -f REMOVER.txt ]; then
+            while IFS= read -r f; do
+              case "$f" in ""|\#*|*..*|/*|.git*) continue;; esac
+              rm -rf -- "./$f"
+            done < REMOVER.txt
+          fi
           rm -f ./*.zip
           git config user.name "01uizz"
           git config user.email "0001150601@senaimgaluno.com.br"
           git add -A
-          git commit -m "feat: Etapas 0-2 (engine, ponte Android, voz)" || exit 0
+          git commit -m "feat: atualização completa (banco local, servidor próprio, visual novo)" || exit 0
           git push

@@ -23,7 +23,7 @@ const PERMS: Array<{ key: RequestableCapability; label: string; why: string }> =
 
 /** Configuração inicial do aparelho. Cada passo executa uma ação real; permissões podem ser negadas sem bloquear o app. */
 export function Onboarding() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const rt = useDeviceRuntime();
   const [step, setStep] = useState<Step>("welcome");
   const [name, setName] = useState("");
@@ -33,7 +33,7 @@ export function Onboarding() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!supabase || !user || !rt.deviceId) return null;
+  if (!db || !user || !rt.deviceId) return null;
   const deviceId = rt.deviceId;
 
   const run = async (fn: () => Promise<void>) => {
@@ -50,12 +50,12 @@ export function Onboarding() {
 
   const saveWelcome = () =>
     run(async () => {
-      await logDeviceEvent(supabase, { userId: user.id, deviceId, type: "onboarding_started" });
+      await logDeviceEvent(db, { userId: user.id, deviceId, type: "onboarding_started" });
       if (name.trim()) {
-        const { error: err } = await supabase.from("profiles").update({ display_name: name.trim() }).eq("id", user.id);
+        const { error: err } = await db.from("profiles").update({ display_name: name.trim() }).eq("id", user.id);
         if (err) throw err;
       }
-      await markOnboardingStep(supabase, user.id, deviceId, "welcome", true);
+      await markOnboardingStep(db, user.id, deviceId, "welcome", true);
       setStep("permissions");
     });
 
@@ -63,27 +63,27 @@ export function Onboarding() {
     run(async () => {
       const ok = await requestCapabilityPermission(key);
       setGranted((g) => ({ ...g, [key]: ok }));
-      await logDeviceEvent(supabase, { userId: user.id, deviceId, type: ok ? "permission_granted" : "permission_denied", metadata: { capability: key } });
-      await syncCapabilities(supabase, user.id, deviceId);
+      await logDeviceEvent(db, { userId: user.id, deviceId, type: ok ? "permission_granted" : "permission_denied", metadata: { capability: key } });
+      await syncCapabilities(db, user.id, deviceId);
     });
 
   const savePermissions = () =>
     run(async () => {
-      await markOnboardingStep(supabase, user.id, deviceId, "permissions", true);
+      await markOnboardingStep(db, user.id, deviceId, "permissions", true);
       setStep("autonomy");
     });
 
   const saveAutonomy = () =>
     run(async () => {
-      await setAutonomy(supabase, user.id, level);
-      await markOnboardingStep(supabase, user.id, deviceId, "autonomy", true);
+      await setAutonomy(db, user.id, level);
+      await markOnboardingStep(db, user.id, deviceId, "autonomy", true);
       setStep("core");
     });
 
   const testCore = () =>
     run(async () => {
       try {
-        const r = await coreClient.ping(supabase);
+        const r = await coreClient.ping(db);
         setCoreResult({ ok: r.ok, text: r.ok ? "Comunicação com o Core funcionando." : "O Core respondeu, mas não confirmou." });
       } catch (e) {
         setCoreResult({ ok: false, text: e instanceof Error ? e.message : "Falha na comunicação com o Core." });
@@ -92,8 +92,8 @@ export function Onboarding() {
 
   const finish = () =>
     run(async () => {
-      await markOnboardingStep(supabase, user.id, deviceId, "core", true);
-      await completeOnboarding(supabase, user.id, deviceId);
+      await markOnboardingStep(db, user.id, deviceId, "core", true);
+      await completeOnboarding(db, user.id, deviceId);
       rt.markOnboardingDone();
       setStep("done");
     });

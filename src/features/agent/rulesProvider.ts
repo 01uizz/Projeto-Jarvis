@@ -1,6 +1,7 @@
 import { KNOWN_APPS } from "./tools/device";
 import type { AgentPlan, AIProvider } from "./types";
 import { describeWhen, parseWhen } from "@/utils/datetime";
+import { parseBRL } from "@/finance/finance";
 
 const WHEN_PATTERNS: RegExp[] = [
   /depois de amanh[ãa]/gi,
@@ -71,6 +72,22 @@ export const rulesProvider: AIProvider = {
     if (/^(sim|n[ãa]o|ok|confirmo|confirmar|cancelar|cancela)[.!]?$/.test(lower)) {
       return { kind: "reply", text: "Não tenho nenhuma ação aguardando a sua confirmação no momento." };
     }
+
+    // 0a) Finanças (registro local; nunca movimenta dinheiro)
+    const money = "(?:r\\$\\s*)?(\\d{1,3}(?:\\.\\d{3})*(?:,\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?:\\s*reais)?";
+    const spent = lower.match(new RegExp(`^(?:eu\\s+)?(?:gastei|paguei|comprei por)\\s+${money}(?:\\s+(?:com|em|no|na|de|para)\\s+(.+?))?[.!]?$`));
+    const spent2 = lower.match(new RegExp(`^(?:registre|adicione|anote|lance)\\s+(?:uma\\s+)?despesa\\s+de\\s+${money}(?:\\s+(?:com|em|no|na|de|para)\\s+(.+?))?[.!]?$`));
+    const sm = spent ?? spent2;
+    if (sm) {
+      const cents = parseBRL(sm[1]);
+      if (cents !== null) return { kind: "tool", tool: "add_expense", params: { amount_cents: cents, category: sm[2] ? sm[2].replace(/^(?:o|a|os|as)\s+/, "") : undefined } };
+    }
+    const earned = lower.match(new RegExp(`^(?:eu\\s+)?(?:recebi|ganhei)\\s+${money}(?:\\s+(?:de|do|da|com|em)\\s+(.+?))?[.!]?$`));
+    if (earned) {
+      const cents = parseBRL(earned[1]);
+      if (cents !== null) return { kind: "tool", tool: "add_income", params: { amount_cents: cents, category: earned[2] } };
+    }
+    if (/\b(quanto|resumo|balan[çc]o)\b.*\b(gastei|gastos|despesas|finan[çc]as|dinheiro)\b|\b(meus gastos|minhas finan[çc]as|resumo financeiro)\b/.test(lower)) return { kind: "tool", tool: "finance_summary", params: {} };
 
     // 0b) Aparelho Android (comandos reais via Core → device_commands)
     const openApp = lower.match(/^(?:por favor[, ]*)?(?:abra|abre|abrir|inicie|iniciar)\s+(?:o\s+|a\s+)?(?:aplicativo|app)?\s*([\w.]+)\s*[.!]?$/);

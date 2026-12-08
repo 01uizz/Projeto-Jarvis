@@ -25,7 +25,7 @@ export const memorySave: ToolDefinition = {
     const content = String(p.content ?? "").trim();
     if (!content) return { ok: false, status: "error", message: "O que você quer que eu guarde?" };
     const category = typeof p.category === "string" && p.category ? p.category : inferMemoryType(content);
-    const { data, error } = await ctx.supabase
+    const { data, error } = await ctx.db
       .from("memories")
       .insert({ user_id: ctx.userId, content, category, source: "chat", confidence: 1, is_active: true })
       .select("id")
@@ -47,7 +47,7 @@ export const memorySearch: ToolDefinition = {
   describe: (p) => (p.query ? `Buscar memórias sobre "${String(p.query)}"` : "Listar memórias"),
   async execute(p, ctx) {
     const query = String(p.query ?? "").trim();
-    let q = ctx.supabase
+    let q = ctx.db
       .from("memories")
       .select("content, category, created_at")
       .eq("user_id", ctx.userId)

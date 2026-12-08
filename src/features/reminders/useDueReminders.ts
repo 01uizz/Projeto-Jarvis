@@ -9,15 +9,15 @@ import { useToast } from "@/components/ui";
  * Limitação: sem push notifications, nada é entregue com o app fechado.
  */
 export function useDueReminders() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
 
   useEffect(() => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     let stopped = false;
 
     const check = async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("reminders")
         .select("id, message")
         .eq("user_id", user.id)
@@ -26,10 +26,10 @@ export function useDueReminders() {
         .limit(10);
       if (error || !data || stopped) return;
       for (const r of data) {
-        const { error: upErr } = await supabase.from("reminders").update({ status: "sent" }).eq("id", r.id).eq("user_id", user.id).eq("status", "pending");
+        const { error: upErr } = await db.from("reminders").update({ status: "sent" }).eq("id", r.id).eq("user_id", user.id).eq("status", "pending");
         if (upErr) continue;
         toast(`⏰ ${r.message}`, "info");
-        await supabase.from("notifications").insert({ user_id: user.id, title: "Lembrete", body: r.message, kind: "lembrete" });
+        await db.from("notifications").insert({ user_id: user.id, title: "Lembrete", body: r.message, kind: "lembrete" });
       }
     };
 
@@ -39,5 +39,5 @@ export function useDueReminders() {
       stopped = true;
       clearInterval(timer);
     };
-  }, [supabase, user, toast]);
+  }, [db, user, toast]);
 }

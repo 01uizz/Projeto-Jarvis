@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import { logDeviceEvent } from "@/services/devices";
 import type { Release } from "@/lib/releases";
 import { getBridge } from "./bridge";
@@ -23,7 +23,7 @@ export interface Registration {
 }
 
 /** Registra (ou reconhece) este aparelho em `devices`. Aparelhos bloqueados/revogados não são reativados. */
-export async function registerDevice(supabase: SupabaseClient, userId: string): Promise<Registration> {
+export async function registerDevice(db: DataClient, userId: string): Promise<Registration> {
   const identifier = await getDeviceIdentifier();
   const info = await (await getBridge()).getDeviceInfo();
   if (!info) throw new Error("Informações do aparelho só existem no Android.");
@@ -36,7 +36,7 @@ export async function registerDevice(supabase: SupabaseClient, userId: string): 
     app_version: app.versionName,
   };
 
-  const { data: existing, error: selErr } = await supabase
+  const { data: existing, error: selErr } = await db
     .from("devices")
     .select("id, status, onboarding_completed")
     .eq("user_id", userId)
@@ -49,7 +49,7 @@ export async function registerDevice(supabase: SupabaseClient, userId: string): 
     if (status === "blocked" || status === "revoked") {
       return { deviceId: String(existing.id), status, created: false, onboardingCompleted: Boolean(existing.onboarding_completed) };
     }
-    const { error } = await supabase
+    const { error } = await db
       .from("devices")
       .update({ ...fields, status: "connecting", last_seen_at: new Date().toISOString() })
       .eq("id", existing.id)
@@ -58,20 +58,20 @@ export async function registerDevice(supabase: SupabaseClient, userId: string): 
     return { deviceId: String(existing.id), status: "connecting", created: false, onboardingCompleted: Boolean(existing.onboarding_completed) };
   }
 
-  const { data: created, error: insErr } = await supabase
+  const { data: created, error: insErr } = await db
     .from("devices")
     .insert({ user_id: userId, device_identifier: identifier, ...fields, status: "connecting", last_seen_at: new Date().toISOString(), core_connected: false, onboarding_completed: false })
     .select("id")
     .single();
   if (insErr || !created) throw insErr ?? new Error("O aparelho não foi registrado.");
-  await logDeviceEvent(supabase, { userId, deviceId: String(created.id), type: "device_registered", metadata: { app_version: app.versionName } });
+  await logDeviceEvent(db, { userId, deviceId: String(created.id), type: "device_registered", metadata: { app_version: app.versionName } });
   return { deviceId: String(created.id), status: "connecting", created: true, onboardingCompleted: false };
 }
 
 /** Grava as capacidades detectadas. Registra capability_updated só quando algo mudou (sem dados sensíveis). */
-export async function syncCapabilities(supabase: SupabaseClient, userId: string, deviceId: string): Promise<number> {
+export async function syncCapabilities(db: DataClient, userId: string, deviceId: string): Promise<number> {
   const detected = await detectCapabilities();
-  const { data: rows, error } = await supabase.from("device_capabilities").select("id, capability, available, permission_granted").eq("device_id", deviceId).eq("user_id", userId);
+  const { data: rows, error } = await db.from("device_capabilities").select("id, capability, available, permission_granted").eq("device_id", deviceId).eq("user_id", userId);
   if (error) throw error;
   type CapRow = { id: string; capability: string; available: boolean; permission_granted: boolean | null };
   const byKey = new Map(((rows ?? []) as CapRow[]).map((r): [string, CapRow] => [String(r.capability), r]));
@@ -80,7 +80,7 @@ export async function syncCapabilities(supabase: SupabaseClient, userId: string,
     const prev = byKey.get(c.capability);
     if (prev) {
       if (prev.available === c.available && prev.permission_granted === c.permission_granted) continue;
-      const { error: upErr } = await supabase
+      const { error: upErr } = await db
         .from("device_capabilities")
         .update({ available: c.available, permission_granted: c.permission_granted, metadata: c.metadata })
         .eq("id", prev.id)
@@ -88,21 +88,21 @@ export async function syncCapabilities(supabase: SupabaseClient, userId: string,
       if (upErr) throw upErr;
       changed.push(c.capability);
     } else {
-      const { error: insErr } = await supabase
+      const { error: insErr } = await db
         .from("device_capabilities")
         .insert({ user_id: userId, device_id: deviceId, capability: c.capability, available: c.available, permission_granted: c.permission_granted, metadata: c.metadata });
       if (insErr) throw insErr;
       changed.push(c.capability);
     }
   }
-  if (changed.length) await logDeviceEvent(supabase, { userId, deviceId, type: "capability_updated", metadata: { capabilities: changed } });
+  if (changed.length) await logDeviceEvent(db, { userId, deviceId, type: "capability_updated", metadata: { capabilities: changed } });
   return detected.length;
 }
 
 /** Registra a instalação/versão em device_installations (uma linha por aparelho + version_code). */
-export async function recordInstallation(supabase: SupabaseClient, userId: string, deviceId: string, app: AppInfo, release: Release | null): Promise<void> {
+export async function recordInstallation(db: DataClient, userId: string, deviceId: string, app: AppInfo, release: Release | null): Promise<void> {
   const now = new Date().toISOString();
-  const { data: rows, error } = await supabase
+  const { data: rows, error } = await db
     .from("device_installations")
     .select("id, version_code")
     .eq("device_id", deviceId)
@@ -112,12 +112,12 @@ export async function recordInstallation(supabase: SupabaseClient, userId: strin
   if (error) throw error;
   const current = (rows ?? []).find((r) => Number(r.version_code) === app.versionCode);
   if (current) {
-    const { error: upErr } = await supabase.from("device_installations").update({ last_launch_at: now }).eq("id", current.id).eq("user_id", userId);
+    const { error: upErr } = await db.from("device_installations").update({ last_launch_at: now }).eq("id", current.id).eq("user_id", userId);
     if (upErr) throw upErr;
     return;
   }
   const matching = release && release.versionCode === app.versionCode ? release.id : null;
-  const { error: insErr } = await supabase.from("device_installations").insert({
+  const { error: insErr } = await db.from("device_installations").insert({
     user_id: userId,
     device_id: deviceId,
     app_release_id: matching,
@@ -131,23 +131,23 @@ export async function recordInstallation(supabase: SupabaseClient, userId: strin
   });
   if (insErr) throw insErr;
   const hadPrevious = (rows ?? []).length > 0;
-  await logDeviceEvent(supabase, { userId, deviceId, type: hadPrevious ? "app_updated" : "first_launch", metadata: { version_name: app.versionName, version_code: app.versionCode } });
+  await logDeviceEvent(db, { userId, deviceId, type: hadPrevious ? "app_updated" : "first_launch", metadata: { version_name: app.versionName, version_code: app.versionCode } });
 }
 
-export async function markOnboardingStep(supabase: SupabaseClient, userId: string, deviceId: string, step: string, completed: boolean): Promise<void> {
-  const { data: prev, error } = await supabase.from("device_onboarding").select("id").eq("device_id", deviceId).eq("user_id", userId).eq("step", step).maybeSingle();
+export async function markOnboardingStep(db: DataClient, userId: string, deviceId: string, step: string, completed: boolean): Promise<void> {
+  const { data: prev, error } = await db.from("device_onboarding").select("id").eq("device_id", deviceId).eq("user_id", userId).eq("step", step).maybeSingle();
   if (error) throw error;
   const row = { completed, completed_at: completed ? new Date().toISOString() : null };
   const res = prev
-    ? await supabase.from("device_onboarding").update(row).eq("id", prev.id).eq("user_id", userId)
-    : await supabase.from("device_onboarding").insert({ user_id: userId, device_id: deviceId, step, ...row });
+    ? await db.from("device_onboarding").update(row).eq("id", prev.id).eq("user_id", userId)
+    : await db.from("device_onboarding").insert({ user_id: userId, device_id: deviceId, step, ...row });
   if (res.error) throw res.error;
 }
 
-export async function completeOnboarding(supabase: SupabaseClient, userId: string, deviceId: string): Promise<void> {
-  const { error } = await supabase.from("devices").update({ onboarding_completed: true }).eq("id", deviceId).eq("user_id", userId);
+export async function completeOnboarding(db: DataClient, userId: string, deviceId: string): Promise<void> {
+  const { error } = await db.from("devices").update({ onboarding_completed: true }).eq("id", deviceId).eq("user_id", userId);
   if (error) throw error;
-  const { error: pErr } = await supabase.from("profiles").update({ onboarding_completed: true }).eq("id", userId);
+  const { error: pErr } = await db.from("profiles").update({ onboarding_completed: true }).eq("id", userId);
   if (pErr) console.error("[JARVIS] profiles.onboarding_completed", pErr.message);
-  await logDeviceEvent(supabase, { userId, deviceId, type: "onboarding_completed" });
+  await logDeviceEvent(db, { userId, deviceId, type: "onboarding_completed" });
 }

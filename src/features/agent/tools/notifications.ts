@@ -11,7 +11,7 @@ export const notificationsRead: ToolDefinition = {
   implemented: true,
   describe: () => "Ler notificações",
   async execute(p, ctx) {
-    let q = ctx.supabase
+    let q = ctx.db
       .from("notifications")
       .select("title, body, kind, read_at, created_at")
       .eq("user_id", ctx.userId)

@@ -8,7 +8,7 @@ import { MEMORY_TYPES } from "@/types";
 import type { Memory } from "@/types";
 
 export function MemoryPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [items, setItems] = useState<Memory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,10 +20,10 @@ export function MemoryPanel() {
   const [newType, setNewType] = useState<string>(MEMORY_TYPES[0]);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
     setError(null);
-    const { data, error: err } = await supabase
+    const { data, error: err } = await db
       .from("memories")
       .select("id, content, category, source, confidence, is_active, created_at")
       .eq("user_id", user.id)
@@ -32,7 +32,7 @@ export function MemoryPanel() {
     if (err) setError(friendlyError(err, "Não foi possível carregar as memórias."));
     else setItems((data ?? []) as Memory[]);
     setLoading(false);
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     load();
@@ -45,8 +45,8 @@ export function MemoryPanel() {
   };
 
   const add = async () => {
-    if (!supabase || !user || !newText.trim()) return;
-    await run(supabase.from("memories").insert({ user_id: user.id, content: newText.trim(), category: newType, source: "manual", confidence: 1, is_active: true }));
+    if (!db || !user || !newText.trim()) return;
+    await run(db.from("memories").insert({ user_id: user.id, content: newText.trim(), category: newType, source: "manual", confidence: 1, is_active: true }));
     setNewText("");
   };
 
@@ -87,7 +87,7 @@ export function MemoryPanel() {
                 <Switch
                   checked={m.is_active}
                   label={m.is_active ? "Desativar memória" : "Ativar memória"}
-                  onChange={(v) => user && supabase && run(supabase.from("memories").update({ is_active: v, updated_at: new Date().toISOString() }).eq("id", m.id).eq("user_id", user.id))}
+                  onChange={(v) => user && db && run(db.from("memories").update({ is_active: v, updated_at: new Date().toISOString() }).eq("id", m.id).eq("user_id", user.id))}
                 />
                 <Button
                   variant="ghost"
@@ -115,8 +115,8 @@ export function MemoryPanel() {
             className="w-full"
             disabled={!text.trim()}
             onClick={async () => {
-              if (!supabase || !user || !editing) return;
-              await run(supabase.from("memories").update({ content: text.trim(), updated_at: new Date().toISOString() }).eq("id", editing.id).eq("user_id", user.id));
+              if (!db || !user || !editing) return;
+              await run(db.from("memories").update({ content: text.trim(), updated_at: new Date().toISOString() }).eq("id", editing.id).eq("user_id", user.id));
               setEditing(null);
             }}
           >
@@ -131,7 +131,7 @@ export function MemoryPanel() {
         confirmLabel="Excluir"
         onClose={() => setDeleting(null)}
         onConfirm={() => {
-          if (supabase && user && deleting) void run(supabase.from("memories").delete().eq("id", deleting.id).eq("user_id", user.id));
+          if (db && user && deleting) void run(db.from("memories").delete().eq("id", deleting.id).eq("user_id", user.id));
         }}
       />
     </div>

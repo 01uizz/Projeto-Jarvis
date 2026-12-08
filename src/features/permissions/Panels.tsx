@@ -9,20 +9,20 @@ import { DEFAULT_PERMISSIONS, getAutonomy, getPermissions, PERMISSION_LABELS, se
 import type { AutonomyLevel } from "@/types";
 
 export function AutonomyPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [level, setLevel] = useState<AutonomyLevel | null>(null);
 
   useEffect(() => {
-    if (supabase && user) getAutonomy(supabase, user.id).then(setLevel);
-  }, [supabase, user]);
+    if (db && user) getAutonomy(db, user.id).then(setLevel);
+  }, [db, user]);
 
   const choose = async (l: AutonomyLevel) => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     const previous = level;
     setLevel(l);
     try {
-      await setAutonomy(supabase, user.id, l);
+      await setAutonomy(db, user.id, l);
     } catch (e) {
       setLevel(previous);
       toast(friendlyError(e), "error");
@@ -51,23 +51,23 @@ export function AutonomyPanel() {
 }
 
 export function PermissionsPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [perms, setPerms] = useState<Record<string, boolean> | null>(null);
 
   const load = useCallback(async () => {
-    if (supabase && user) setPerms(await getPermissions(supabase, user.id));
-  }, [supabase, user]);
+    if (db && user) setPerms(await getPermissions(db, user.id));
+  }, [db, user]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const toggle = async (key: string, value: boolean) => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setPerms((p) => (p ? { ...p, [key]: value } : p));
     try {
-      await setPermission(supabase, user.id, key, value);
+      await setPermission(db, user.id, key, value);
     } catch (e) {
       setPerms((p) => (p ? { ...p, [key]: !value } : p));
       toast(friendlyError(e), "error");

@@ -1,10 +1,10 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { ActionStatus } from "@/types";
 
-export type AuditOrigin = "chat" | "confirmation" | "ui" | "system";
+export type AuditOrigin = "chat" | "confirmation" | "ui" | "system" | "automation";
 
 export async function writeAudit(
-  supabase: SupabaseClient,
+  db: DataClient,
   entry: {
     userId: string;
     action: string;
@@ -17,7 +17,7 @@ export async function writeAudit(
   },
 ): Promise<void> {
   try {
-    const { error } = await supabase.from("audit_logs").insert({
+    const { error } = await db.from("audit_logs").insert({
       user_id: entry.userId,
       action: entry.action,
       tool: entry.tool ?? null,

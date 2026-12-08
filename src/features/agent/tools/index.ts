@@ -5,6 +5,7 @@ import { memorySave, memorySearch } from "./memory";
 import { notificationsRead } from "./notifications";
 import { createReminder, deleteReminder, updateReminder } from "./reminders";
 import { createTask, deleteTask, listTasks, updateTask } from "./tasks";
+import { addExpense, addIncome, financeSummary } from "./finance";
 import { emailSend, messageSend, paymentExecute, webSearch } from "./unavailable";
 
 /** Para adicionar uma função nova, crie a ferramenta e registre-a aqui. */
@@ -27,6 +28,9 @@ const ALL_TOOLS: ToolDefinition[] = [
   deviceGetLocation,
   deviceNotify,
   deviceStatus,
+  addExpense,
+  addIncome,
+  financeSummary,
   webSearch,
   emailSend,
   messageSend,

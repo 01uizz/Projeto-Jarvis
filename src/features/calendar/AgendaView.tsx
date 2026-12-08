@@ -28,7 +28,7 @@ function toLocalInput(iso: string | null | undefined): string {
 
 /* ---------------- Eventos ---------------- */
 function EventForm({ initial, onClose, onSaved }: { initial?: CalendarEvent; onClose: () => void; onSaved: () => void }) {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [title, setTitle] = useState(initial?.title ?? "");
   const [start, setStart] = useState(toLocalInput(initial?.starts_at));
@@ -40,7 +40,7 @@ function EventForm({ initial, onClose, onSaved }: { initial?: CalendarEvent; onC
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase || !user || !title.trim() || !start) return;
+    if (!db || !user || !title.trim() || !start) return;
     setBusy(true);
     try {
       const startsAt = new Date(start);
@@ -53,8 +53,8 @@ function EventForm({ initial, onClose, onSaved }: { initial?: CalendarEvent; onC
         location: location.trim() || null,
       };
       const res = initial
-        ? await supabase.from("calendar_events").update(row).eq("id", initial.id).eq("user_id", user.id)
-        : await supabase.from("calendar_events").insert({ ...row, user_id: user.id, source: "manual" });
+        ? await db.from("calendar_events").update(row).eq("id", initial.id).eq("user_id", user.id)
+        : await db.from("calendar_events").insert({ ...row, user_id: user.id, source: "manual" });
       if (res.error) throw res.error;
       onSaved();
       onClose();
@@ -81,7 +81,7 @@ function EventForm({ initial, onClose, onSaved }: { initial?: CalendarEvent; onC
 
 /* ---------------- Lembretes ---------------- */
 function ReminderForm({ initial, onClose, onSaved }: { initial?: Reminder; onClose: () => void; onSaved: () => void }) {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [message, setMessage] = useState(initial?.message ?? "");
   const [when, setWhen] = useState(toLocalInput(initial?.remind_at));
@@ -89,13 +89,13 @@ function ReminderForm({ initial, onClose, onSaved }: { initial?: Reminder; onClo
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase || !user || !message.trim() || !when) return;
+    if (!db || !user || !message.trim() || !when) return;
     setBusy(true);
     try {
       const iso = new Date(when).toISOString();
       const res = initial
-        ? await supabase.from("reminders").update({ message: message.trim(), remind_at: iso, status: "pending" }).eq("id", initial.id).eq("user_id", user.id)
-        : await supabase.from("reminders").insert({ user_id: user.id, message: message.trim(), remind_at: iso, status: "pending", source: "manual" });
+        ? await db.from("reminders").update({ message: message.trim(), remind_at: iso, status: "pending" }).eq("id", initial.id).eq("user_id", user.id)
+        : await db.from("reminders").insert({ user_id: user.id, message: message.trim(), remind_at: iso, status: "pending", source: "manual" });
       if (res.error) throw res.error;
       onSaved();
       onClose();
@@ -119,7 +119,7 @@ function ReminderForm({ initial, onClose, onSaved }: { initial?: Reminder; onClo
 }
 
 function RemindersList() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [items, setItems] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,9 +128,9 @@ function RemindersList() {
   const [deleting, setDeleting] = useState<Reminder | null>(null);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
-    const { data, error: err } = await supabase
+    const { data, error: err } = await db
       .from("reminders")
       .select("id, message, remind_at, status, source, created_at")
       .eq("user_id", user.id)
@@ -142,22 +142,22 @@ function RemindersList() {
       setItems((data ?? []) as Reminder[]);
     }
     setLoading(false);
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const toggle = async (r: Reminder, active: boolean) => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("reminders").update({ status: active ? "pending" : "cancelled" }).eq("id", r.id).eq("user_id", user.id);
+    if (!db || !user) return;
+    const { error: err } = await db.from("reminders").update({ status: active ? "pending" : "cancelled" }).eq("id", r.id).eq("user_id", user.id);
     if (err) toast(friendlyError(err), "error");
     else await load();
   };
 
   const remove = async (r: Reminder) => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("reminders").delete().eq("id", r.id).eq("user_id", user.id);
+    if (!db || !user) return;
+    const { error: err } = await db.from("reminders").delete().eq("id", r.id).eq("user_id", user.id);
     if (err) toast(friendlyError(err), "error");
     else await load();
   };
@@ -219,7 +219,7 @@ function RemindersList() {
 
 /* ---------------- Tela ---------------- */
 export function AgendaView() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState<"agenda" | "lembretes">("agenda");
   const [items, setItems] = useState<AgendaItem[]>([]);
@@ -229,7 +229,7 @@ export function AgendaView() {
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
     setError(null);
     const from = new Date();
@@ -238,15 +238,15 @@ export function AgendaView() {
     const f = from.toISOString();
     const t = to.toISOString();
     const [events, tasks, reminders] = await Promise.all([
-      supabase
+      db
         .from("calendar_events")
         .select("id, title, starts_at, ends_at, description, location, source")
         .eq("user_id", user.id)
         .gte("starts_at", f)
         .lte("starts_at", t)
         .order("starts_at"),
-      supabase.from("tasks").select("id, title, due_at").eq("user_id", user.id).eq("status", "pending").gte("due_at", f).lte("due_at", t).order("due_at"),
-      supabase.from("reminders").select("id, message, remind_at").eq("user_id", user.id).eq("status", "pending").gte("remind_at", f).lte("remind_at", t).order("remind_at"),
+      db.from("tasks").select("id, title, due_at").eq("user_id", user.id).eq("status", "pending").gte("due_at", f).lte("due_at", t).order("due_at"),
+      db.from("reminders").select("id, message, remind_at").eq("user_id", user.id).eq("status", "pending").gte("remind_at", f).lte("remind_at", t).order("remind_at"),
     ]);
     const failed = events.error ?? tasks.error ?? reminders.error;
     if (failed) {
@@ -260,15 +260,15 @@ export function AgendaView() {
       setItems(merged);
     }
     setLoading(false);
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const removeEvent = async (ev: CalendarEvent) => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("calendar_events").delete().eq("id", ev.id).eq("user_id", user.id);
+    if (!db || !user) return;
+    const { error: err } = await db.from("calendar_events").delete().eq("id", ev.id).eq("user_id", user.id);
     if (err) toast(friendlyError(err), "error");
     else await load();
   };

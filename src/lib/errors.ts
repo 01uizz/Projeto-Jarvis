@@ -5,7 +5,7 @@ export function friendlyError(error: unknown, fallback = "Não foi possível con
   console.error("[JARVIS]", error);
 
   const text = raw.toLowerCase();
-  if (text.includes("supabase_env_missing")) return "O JARVIS ainda não está conectado ao banco de dados. Verifique as variáveis de ambiente.";
+  if (text.includes("no_server")) return "Servidor JARVIS não configurado. Informe o endereço do servidor.";
   if (text.includes("invalid login credentials")) return "E-mail ou senha incorretos.";
   if (text.includes("email not confirmed")) return "Confirme seu e-mail antes de entrar.";
   if (text.includes("user already registered")) return "Já existe uma conta com esse e-mail.";

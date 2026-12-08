@@ -1,11 +1,9 @@
-// Testes do Action Engine contra um banco FAKE em memória (só lógica; não prova nada sobre o Supabase real).
+// Testes de lógica pura do Action Engine (parser de confirmação, política, registry, roteador de IA).
 // Rodar: npm run test:engine
-import { Agent } from "@/features/agent/agent";
 import { parseConfirmationReply, isExpired, CONFIRMATION_TTL_MS } from "@/core/engine/confirmationManager";
 import { evaluatePolicy } from "@/core/engine/permissionManager";
 import { AIRouter, classifyComplexity } from "@/core/engine/aiRouter";
 import { capabilityRegistry } from "@/core/engine";
-import { fakeSupabase } from "./fakeSupabase";
 let fails = 0; const ok = (c: boolean, m: string) => { console.log((c ? "OK   " : "FALHA ") + m); if (!c) fails++; };
 (async () => {
   // parser de resposta
@@ -41,32 +39,7 @@ let fails = 0; const ok = (c: boolean, m: string) => { console.log((c ? "OK   " 
   calls.length = 0; r = new AIRouter([mk("loc", "local", true), mk("on", "online", true, true)]);
   await r.plan("pesquise e compare notebooks", { now: new Date() }); ok(calls.join() === "on,loc", "online falha → cai no local");
   r = new AIRouter([mk("on", "online", false)]); let threw = false; try { await r.plan("oi", { now: new Date() }); } catch { threw = true; } ok(threw, "sem provedor disponível → erro claro");
-  // agente ponta a ponta
-  const f = fakeSupabase("u1"); const a = new Agent(f.client, "u1");
-  let res = await a.handle("Crie uma tarefa para estudar matemática amanhã às 18h");
-  ok(res.actions[0]?.status === "success" && f.db.tasks.length === 1 && res.changed?.includes("tasks") === true, "criar tarefa grava e informa módulo");
-  res = await a.handle("Exclua a tarefa estudar matemática");
-  ok(!!res.confirmation && f.db.tasks.length === 1, "exclusão pede confirmação e não apaga ainda");
-  const cid = res.confirmation!.id;
-  const bad = await a.resolve(cid, true, "voice"); // delete_task não é financeiro: voz vale
-  ok(bad.actions[0]?.status === "success" && f.db.tasks.length === 0, "confirmou por voz → apagou");
-  const again = await a.resolve(cid, true); ok(again.text.includes("não está mais disponível") && again.actions.length === 0, "confirmação é de uso único");
-  res = await a.handle("Exclua o lembrete de estudar");
-  // expiração
-  f.db.tasks.push({ id: "t9", user_id: "u1", title: "Teste", status: "pending" });
-  res = await a.handle("Exclua a tarefa teste"); f.db.action_confirmations.at(-1).created_at = new Date(Date.now() - CONFIRMATION_TTL_MS - 5000).toISOString();
-  const exp = await a.resolve(res.confirmation!.id, true); ok(exp.text.includes("expirou") && f.db.tasks.length === 1, "confirmação expirada não executa");
-  // permissão revogada entre pergunta e 'sim'
-  res = await a.handle("Exclua a tarefa teste"); f.db.user_permissions = [{ user_id: "u1", permission: "tasks", granted: false }];
-  const rev = await a.resolve(res.confirmation!.id, true); ok(rev.actions[0]?.status === "denied" && f.db.tasks.length === 1, "permissão revogada antes do 'sim' → negado");
-  // financeiro: só botão (ferramenta financeira temporária registrada só neste teste)
-  const finTool = { ...t("create_task"), name: "pix_test", implemented: true, financial: true, requiresConfirmation: true, risk: "high" as const, permission: "payments", describe: () => "Pix de teste", execute: async () => ({ ok: true, message: "executado" }) };
-  capabilityRegistry.register(finTool as any);
-  f.db.user_permissions = [{ user_id: "u1", permission: "payments", granted: true }];
-  const conf = await (a as any).confirmations.create("pix_test", {}, "Pix de teste");
-  const v = await a.resolve(conf.id, true, "voice"); ok(v.keepPending === true && v.text.includes("botão"), "financeiro por voz recusado e continua pendente");
-  const tx = await a.resolve(conf.id, true, "text"); ok(tx.keepPending === true, "financeiro por texto recusado");
-  const b = await a.resolve(conf.id, true, "button"); ok(b.actions[0]?.status === "success", "financeiro pelo botão executa");
+  // (o agente ponta a ponta roda sobre SQLite real em tests/engine.local.test.ts)
   console.log(fails ? `\n${fails} FALHA(S)` : "\nTodos passaram");
   process.exit(fails ? 1 : 0);
 })();

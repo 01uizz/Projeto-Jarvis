@@ -64,7 +64,8 @@ export class AIRouter implements AIProvider {
       const pb = b.provider!;
       const wantOnline = complexity === "complex";
       const rank = (p: RoutedProvider) => (p.kind === (wantOnline ? "online" : "local") ? 0 : 1);
-      return rank(pa) - rank(pb) || pa.cost - pb.cost;
+      const capable = (p: RoutedProvider) => (complexity === "complex" && p.handles !== "complex" ? 1 : 0);
+      return capable(pa) - capable(pb) || rank(pa) - rank(pb) || pa.cost - pb.cost;
     });
   }
 

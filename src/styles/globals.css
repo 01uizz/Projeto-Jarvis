@@ -2,33 +2,43 @@
 
 /* Tokens centralizados. Nenhum componente deve usar cores fixas. */
 :root {
-  --accent: #e5383b;
+  /* Identidade JARVIS: cinematográfica, futurista, ciano. */
+  --accent: #42D9F5;
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --accent-contrast: #ffffff;
+  --accent-contrast: #06202a;
+  --accent-blue: #168FCB;
+  --accent-glow: #9AEFFF;
 
-  --background: #0b0b0c;
-  --surface: #151517;
-  --surface-2: #1e1e21;
-  --border: #2a2a2e;
-  --text: #f4f4f5;
-  --text-muted: #9a9aa2;
-  --danger: #f87171;
-  --success: #4ade80;
+  --background: #080D16;
+  --background-2: #0D1522;
+  --surface: #121E2D;
+  --surface-2: #19283A;
+  --border: #24364A;
+  --text: #EDF5FC;
+  --text-muted: #8EA2B8;
+  --danger: #F16F7A;
+  --success: #48D6A0;
+  --warning: #F2B85B;
 }
 
 :root[data-theme="light"] {
-  --background: #f6f6f7;
-  --surface: #ffffff;
-  --surface-2: #efeff1;
-  --border: #dcdce0;
-  --text: #121214;
-  --text-muted: #62626b;
-  --danger: #dc2626;
-  --success: #16a34a;
+  --background: #F2F7FB;
+  --background-2: #E8F0F7;
+  --surface: #FFFFFF;
+  --surface-2: #E9F1F8;
+  --border: #CBDAE8;
+  --text: #0B1624;
+  --text-muted: #4F6378;
+  --accent-contrast: #031a22;
+  --danger: #D1364A;
+  --success: #12875F;
+  --warning: #B7791F;
 }
 
-:root[data-accent="blue"] { --accent: #3b82f6; }
-:root[data-accent="pink"] { --accent: #ec4899; }
+:root[data-accent="cyan"] { --accent: #42D9F5; }
+:root[data-accent="red"] { --accent: #F16F7A; --accent-contrast: #1a0a0c; }
+:root[data-accent="blue"] { --accent: #3b82f6; --accent-contrast: #ffffff; }
+:root[data-accent="pink"] { --accent: #ec4899; --accent-contrast: #ffffff; }
 :root[data-accent="orange"] { --accent: #f97316; --accent-contrast: #1a1a1a; }
 :root[data-accent="yellow"] { --accent: #eab308; --accent-contrast: #1a1a1a; }
 
@@ -44,15 +54,38 @@
   --color-muted: var(--text-muted);
   --color-danger: var(--danger);
   --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-background-2: var(--background-2);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, sans-serif;
 }
 
 html, body {
   background: var(--background);
   color: var(--text);
   min-height: 100dvh;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
+}
+body {
+  background-image:
+    radial-gradient(60rem 36rem at 50% -12rem, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--background) 0%, var(--background-2) 100%);
+  background-attachment: fixed;
+}
+h1, h2, .font-display { font-family: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, sans-serif; letter-spacing: -0.01em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.glass { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(14px); }
+
+/* Navegação adaptativa: barra inferior no celular, lateral no desktop. */
+.app-shell { display: flex; height: 100dvh; width: 100%; flex-direction: column; }
+.app-sidebar { display: none; }
+.app-bottomnav { display: grid; }
+@media (min-width: 900px) {
+  .app-shell { flex-direction: row; }
+  .app-sidebar { display: flex; }
+  .app-bottomnav { display: none; }
 }
 
 @keyframes jarvis-fade-in {

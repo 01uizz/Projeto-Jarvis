@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { CommandStatus, DeviceEventType, DeviceStatus } from "@/lib/schema";
 
 /** Serviços de dispositivo. Rodam no app (Android/web) e no Core (servidor), sempre com cliente do usuário (RLS). */
@@ -33,21 +33,21 @@ export function isFresh(lastSeenAt: string | null, now = Date.now()): boolean {
 
 const DEVICE_COLUMNS = "id, device_name, manufacturer, model, android_version, app_version, status, last_seen_at, core_connected";
 
-export async function listDevices(supabase: SupabaseClient, userId: string): Promise<Device[]> {
-  const { data, error } = await supabase.from("devices").select(DEVICE_COLUMNS).eq("user_id", userId).order("last_seen_at", { ascending: false, nullsFirst: false });
+export async function listDevices(db: DataClient, userId: string): Promise<Device[]> {
+  const { data, error } = await db.from("devices").select(DEVICE_COLUMNS).eq("user_id", userId).order("last_seen_at", { ascending: false, nullsFirst: false });
   if (error) throw error;
   return (data ?? []) as Device[];
 }
 
-export async function listCapabilities(supabase: SupabaseClient, userId: string, deviceId: string): Promise<Capability[]> {
-  const { data, error } = await supabase.from("device_capabilities").select("capability, available, permission_granted, metadata").eq("user_id", userId).eq("device_id", deviceId);
+export async function listCapabilities(db: DataClient, userId: string, deviceId: string): Promise<Capability[]> {
+  const { data, error } = await db.from("device_capabilities").select("capability, available, permission_granted, metadata").eq("user_id", userId).eq("device_id", deviceId);
   if (error) throw error;
   return (data ?? []) as Capability[];
 }
 
 /** Aparelho que o Core usa: o mais recente com status online e sinal de vida recente. */
-export async function findOnlineDevice(supabase: SupabaseClient, userId: string): Promise<Device | null> {
-  const devices = await listDevices(supabase, userId);
+export async function findOnlineDevice(db: DataClient, userId: string): Promise<Device | null> {
+  const devices = await listDevices(db, userId);
   return devices.find((d) => d.status === "online" && isFresh(d.last_seen_at)) ?? null;
 }
 
@@ -63,11 +63,11 @@ export function capabilityReady(caps: Capability[], key: string): { ok: boolean;
 }
 
 export async function logDeviceEvent(
-  supabase: SupabaseClient,
+  db: DataClient,
   e: { userId: string; deviceId: string | null; type: DeviceEventType; metadata?: Record<string, unknown> },
 ): Promise<void> {
   // Nunca registre dados sensíveis aqui (texto de mensagens, coordenadas, tokens).
-  const { error } = await supabase.from("device_events").insert({ user_id: e.userId, device_id: e.deviceId, event_type: e.type, metadata: e.metadata ?? {} });
+  const { error } = await db.from("device_events").insert({ user_id: e.userId, device_id: e.deviceId, event_type: e.type, metadata: e.metadata ?? {} });
   if (error) console.error("[JARVIS] device_events", error.message);
 }
 
@@ -88,12 +88,12 @@ const TERMINAL: string[] = ["completed", "failed", "cancelled", "expired"];
  * Sem resultado dentro do prazo, o comando é marcado como expirado e o chamador recebe falha.
  */
 export async function runDeviceCommand(
-  supabase: SupabaseClient,
+  db: DataClient,
   p: { userId: string; deviceId: string; type: string; payload: Record<string, unknown>; timeoutMs?: number; pollMs?: number },
 ): Promise<CommandOutcome> {
   const timeoutMs = p.timeoutMs ?? 20_000;
   const pollMs = p.pollMs ?? 700;
-  const { data: cmd, error } = await supabase
+  const { data: cmd, error } = await db
     .from("device_commands")
     .insert({
       user_id: p.userId,
@@ -112,7 +112,7 @@ export async function runDeviceCommand(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, pollMs));
-    const { data: res } = await supabase
+    const { data: res } = await db
       .from("device_command_results")
       .select("success, result, error_code, error_message, execution_time_ms")
       .eq("command_id", commandId)
@@ -130,12 +130,12 @@ export async function runDeviceCommand(
         commandId,
       };
     }
-    const { data: st } = await supabase.from("device_commands").select("status").eq("id", commandId).maybeSingle();
+    const { data: st } = await db.from("device_commands").select("status").eq("id", commandId).maybeSingle();
     if (st && typeof st.status === "string" && TERMINAL.includes(st.status)) {
       // Estado final sem linha de resultado (ex.: cancelado/expirado pelo aparelho)
       return { status: st.status as CommandStatus, success: false, result: null, errorCode: st.status, errorMessage: `O comando terminou como "${st.status}".`, executionTimeMs: null, commandId };
     }
   }
-  await supabase.from("device_commands").update({ status: "expired" }).eq("id", commandId).in("status", ["pending", "sent"]);
+  await db.from("device_commands").update({ status: "expired" }).eq("id", commandId).in("status", ["pending", "sent"]);
   return { status: "timeout", success: false, result: null, errorCode: "timeout", errorMessage: "O aparelho não respondeu a tempo.", executionTimeMs: null, commandId };
 }

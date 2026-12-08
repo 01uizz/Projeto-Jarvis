@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 
 export interface FoundRow {
   id: string;
@@ -17,14 +17,14 @@ function clean(text: string): string {
  * Se houver mais de um candidato, devolve a lista para o agente pedir que o usuário seja específico.
  */
 export async function findOwned(
-  supabase: SupabaseClient,
+  db: DataClient,
   userId: string,
   table: "tasks" | "reminders" | "calendar_events",
   textColumn: "title" | "message",
   params: { id?: unknown; match?: unknown },
   extraFilter?: (q: any) => any,
 ): Promise<FindResult> {
-  let q = supabase.from(table).select(`id, ${textColumn}`).eq("user_id", userId);
+  let q = db.from(table).select(`id, ${textColumn}`).eq("user_id", userId);
   if (extraFilter) q = extraFilter(q);
   if (typeof params.id === "string" && params.id) {
     q = q.eq("id", params.id);

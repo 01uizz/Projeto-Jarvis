@@ -16,22 +16,22 @@ interface Row {
 
 /** Histórico real: ações do agente (audit_logs), comandos ao aparelho (device_commands) e eventos (device_events). */
 export function HistoryPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const [kind, setKind] = useState<Kind>("acoes");
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     let off = false;
     setLoading(true);
     const q =
       kind === "acoes"
-        ? supabase.from("audit_logs").select("id, tool, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40)
+        ? db.from("audit_logs").select("id, tool, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40)
         : kind === "comandos"
-          ? supabase.from("device_commands").select("id, command_type, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40)
-          : supabase.from("device_events").select("id, event_type, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40);
+          ? db.from("device_commands").select("id, command_type, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40)
+          : db.from("device_events").select("id, event_type, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(40);
     void q.then(({ data, error: err }) => {
       if (off) return;
       if (err) setError(friendlyError(err, "Não foi possível carregar o histórico."));
@@ -51,7 +51,7 @@ export function HistoryPanel() {
     return () => {
       off = true;
     };
-  }, [supabase, user, kind]);
+  }, [db, user, kind]);
 
   return (
     <div className="space-y-3">

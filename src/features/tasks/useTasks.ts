@@ -13,16 +13,16 @@ export interface TaskInput {
 }
 
 export function useTasks() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
     setError(null);
-    const { data, error: err } = await supabase
+    const { data, error: err } = await db
       .from("tasks")
       .select("id, title, description, due_at, priority, status, category, source, created_at")
       .eq("user_id", user.id)
@@ -32,23 +32,23 @@ export function useTasks() {
     if (err) setError(friendlyError(err, "Não foi possível carregar as tarefas."));
     else setTasks((data ?? []) as Task[]);
     setLoading(false);
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     reload();
   }, [reload]);
 
   const add = async (input: TaskInput) => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("tasks").insert({ user_id: user.id, status: "pending", source: "manual", ...input });
+    if (!db || !user) return;
+    const { error: err } = await db.from("tasks").insert({ user_id: user.id, status: "pending", source: "manual", ...input });
     if (err) throw err;
     await reload();
   };
 
   const update = async (id: string, patch: Partial<Pick<Task, "title" | "due_at" | "priority" | "status" | "category">>) => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     const extra = patch.status === "done" ? { completed_at: new Date().toISOString() } : patch.status === "pending" ? { completed_at: null } : {};
-    const { error: err } = await supabase
+    const { error: err } = await db
       .from("tasks")
       .update({ ...patch, ...extra, updated_at: new Date().toISOString() })
       .eq("id", id)
@@ -58,8 +58,8 @@ export function useTasks() {
   };
 
   const remove = async (id: string) => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("tasks").delete().eq("id", id).eq("user_id", user.id);
+    if (!db || !user) return;
+    const { error: err } = await db.from("tasks").delete().eq("id", id).eq("user_id", user.id);
     if (err) throw err;
     await reload();
   };

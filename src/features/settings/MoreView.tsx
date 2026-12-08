@@ -5,6 +5,10 @@ import type { FormEvent, ReactNode } from "react";
 import { useAuth, useTheme } from "@/components/Providers";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Input, Loading, Tabs, useToast } from "@/components/ui";
 import { ACCENT_COLORS } from "@/config/theme";
+import { AutomationPanel } from "@/features/automation/AutomationPanel";
+import { FinancePanel } from "@/features/finance/FinancePanel";
+import { MotionPanel } from "@/features/motion/MotionPanel";
+import { PlacesPanel } from "@/features/places/PlacesPanel";
 import { DevicesPanel } from "@/features/devices/DevicesPanel";
 import { HistoryPanel } from "@/features/devices/HistoryPanel";
 import { MemoryPanel } from "@/features/memory/MemoryPanel";
@@ -16,7 +20,7 @@ import { evaluatePassword, isValidUsername, normalizeUsername, USERNAME_RULES } 
 import type { AccentColor, AppNotification, ThemeMode } from "@/types";
 import { formatWhen } from "@/utils/datetime";
 
-type Section = "dispositivos" | "historico" | "perfil" | "tema" | "ia" | "memoria" | "permissoes" | "notificacoes" | "integracoes" | "automacoes" | "privacidade" | "seguranca" | "diagnostico";
+type Section = "dispositivos" | "historico" | "perfil" | "tema" | "ia" | "memoria" | "permissoes" | "notificacoes" | "integracoes" | "automacoes" | "financas" | "motion" | "locais" | "privacidade" | "seguranca" | "diagnostico";
 
 const SECTIONS: Array<{ id: Section; label: string; hint: string }> = [
   { id: "dispositivos", label: "Dispositivos", hint: "Aparelhos Android, estado e capacidades" },
@@ -28,14 +32,17 @@ const SECTIONS: Array<{ id: Section; label: string; hint: string }> = [
   { id: "permissoes", label: "Permissões", hint: "Recursos liberados" },
   { id: "notificacoes", label: "Notificações", hint: "Avisos e lembretes" },
   { id: "integracoes", label: "Integrações", hint: "Gmail, Google Calendar, WhatsApp…" },
-  { id: "automacoes", label: "Automações", hint: "Estrutura pendente" },
+  { id: "automacoes", label: "Automações", hint: "Rotinas diárias com as mesmas permissões do chat" },
+  { id: "financas", label: "Finanças", hint: "Receitas, despesas e orçamentos" },
+  { id: "motion", label: "Motion", hint: "Atividades, recordes e GPX" },
+  { id: "locais", label: "Locais", hint: "Lugares salvos e distância em linha reta" },
   { id: "privacidade", label: "Privacidade", hint: "Como seus dados são tratados" },
   { id: "seguranca", label: "Segurança", hint: "Senha, sessão e histórico de ações" },
-  { id: "diagnostico", label: "Diagnóstico", hint: "Testar a conexão com o Supabase" },
+  { id: "diagnostico", label: "Diagnóstico", hint: "Testar banco local, servidor e sincronização" },
 ];
 
 function ProfilePanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
@@ -44,8 +51,8 @@ function ProfilePanel() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!supabase || !user) return;
-    supabase
+    if (!db || !user) return;
+    db
       .from("profiles")
       .select("username, display_name, onboarding_completed")
       .eq("id", user.id)
@@ -58,17 +65,17 @@ function ProfilePanel() {
         setOnboarded(Boolean(p?.onboarding_completed));
         setLoading(false);
       });
-  }, [supabase, user, toast]);
+  }, [db, user, toast]);
 
   const save = async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     const u = normalizeUsername(username);
     if (u && !isValidUsername(u)) {
       toast(`Username inválido. ${USERNAME_RULES}`, "error");
       return;
     }
     setBusy(true);
-    const { error } = await supabase
+    const { error } = await db
       .from("profiles")
       .upsert({ id: user.id, username: u || null, display_name: name.trim() || null, onboarding_completed: true }, { onConflict: "id" });
     setBusy(false);
@@ -134,16 +141,16 @@ function ThemePanel() {
 }
 
 function NotificationsPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
-    const { data, error: err } = await supabase
+    const { data, error: err } = await db
       .from("notifications")
       .select("id, title, body, kind, read_at, created_at")
       .eq("user_id", user.id)
@@ -155,15 +162,15 @@ function NotificationsPanel() {
       setItems((data ?? []) as AppNotification[]);
     }
     setLoading(false);
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   const markAllRead = async () => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", user.id).is("read_at", null);
+    if (!db || !user) return;
+    const { error: err } = await db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", user.id).is("read_at", null);
     if (err) toast(friendlyError(err), "error");
     else await load();
   };
@@ -205,12 +212,12 @@ const INTEGRATIONS = [
 ];
 
 function IntegrationsPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const [status, setStatus] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (!supabase || !user) return;
-    supabase
+    if (!db || !user) return;
+    db
       .from("integrations")
       .select("provider, status")
       .eq("user_id", user.id)
@@ -219,7 +226,7 @@ function IntegrationsPanel() {
         for (const row of data ?? []) map[String(row.provider)] = String(row.status);
         setStatus(map);
       });
-  }, [supabase, user]);
+  }, [db, user]);
 
   return (
     <div className="space-y-2">
@@ -235,15 +242,15 @@ function IntegrationsPanel() {
 }
 
 function ChangePassword() {
-  const { supabase } = useAuth();
+  const { changePassword } = useAuth();
   const toast = useToast();
+  const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
     if (!evaluatePassword(password).acceptable) {
       toast("Escolha uma senha mais forte: 8+ caracteres e nível \"média\" ou superior.", "error");
       return;
@@ -253,23 +260,27 @@ function ChangePassword() {
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setBusy(false);
-    if (error) toast(friendlyError(error, "Não foi possível alterar a senha."), "error");
-    else {
-      toast("Senha alterada.", "success");
+    try {
+      await changePassword(current, password);
+      toast("Senha alterada. Os outros aparelhos foram desconectados.", "success");
+      setCurrent("");
       setPassword("");
       setConfirm("");
+    } catch (err) {
+      toast(friendlyError(err, "Não foi possível alterar a senha."), "error");
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <form onSubmit={submit} className="space-y-3">
       <h3 className="text-sm font-medium text-muted">Alterar senha</h3>
+      <Input label="Senha atual" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
       <Input label="Nova senha" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {password ? <PasswordMeter password={password} /> : null}
       <Input label="Confirmar nova senha" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-      <Button type="submit" variant="secondary" loading={busy} disabled={!password}>
+      <Button type="submit" variant="secondary" loading={busy} disabled={!password || !current}>
         Alterar senha
       </Button>
     </form>
@@ -277,19 +288,19 @@ function ChangePassword() {
 }
 
 function SecurityPanel() {
-  const { supabase, user, signOut } = useAuth();
+  const { db, user, signOut } = useAuth();
   const [logs, setLogs] = useState<Array<{ id: string; tool: string | null; status: string | null; origin: string | null; created_at: string }>>([]);
 
   useEffect(() => {
-    if (!supabase || !user) return;
-    supabase
+    if (!db || !user) return;
+    db
       .from("audit_logs")
       .select("id, tool, status, origin, created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(15)
       .then(({ data }) => setLogs((data ?? []) as typeof logs));
-  }, [supabase, user]);
+  }, [db, user]);
 
   return (
     <div className="space-y-6">
@@ -319,7 +330,7 @@ function SecurityPanel() {
 function PrivacyPanel() {
   return (
     <div className="space-y-3 text-sm text-muted">
-      <p>Seus dados ficam no seu projeto Supabase e só a sua conta consegue acessá-los (regras de segurança por usuário, RLS).</p>
+      <p>Seus dados ficam primeiro neste aparelho (banco local). Eles sincronizam com o servidor JARVIS que você configurou, isolados por conta. Você pode desconectar aparelhos a qualquer momento em Dispositivos.</p>
       <p>O JARVIS só guarda na memória o que você pede ou adiciona. Você pode editar, desativar ou excluir qualquer item em Memória.</p>
       <p>Nenhuma chave privada é guardada no app. Ações sensíveis sempre exigem a sua confirmação e ficam registradas no histórico.</p>
     </div>
@@ -347,7 +358,13 @@ function Panel({ section }: { section: Section }): ReactNode {
     case "integracoes":
       return <IntegrationsPanel />;
     case "automacoes":
-      return <EmptyState title="Automações ainda não disponíveis" description="As tabelas automations e automation_runs existem, mas o prompt não define as colunas delas, e a regra é não inventar estrutura. Informe as colunas reais (nome, gatilho, ação, agenda, estado) para eu implementar. Também falta um motor que execute em segundo plano com o app fechado, que o Android restringe." />;
+      return <AutomationPanel />;
+    case "financas":
+      return <FinancePanel />;
+    case "motion":
+      return <MotionPanel />;
+    case "locais":
+      return <PlacesPanel />;
     case "privacidade":
       return <PrivacyPanel />;
     case "seguranca":

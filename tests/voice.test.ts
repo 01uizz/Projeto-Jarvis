@@ -1,6 +1,7 @@
 import { VoiceSession } from "../src/voice/session";
 import { clampSettings } from "../src/voice/settings";
-import { parseVoiceCommand, stripWakeWord, toSpeech } from "../src/voice/text";
+import { parseVoiceCommand, speechChunks, stripWakeWord, toSpeech } from "../src/voice/text";
+import { ConversationContext, applyTemporalFragment } from "../src/voice/context";
 import { DEFAULT_VOICE_SETTINGS, VoiceError } from "../src/voice/types";
 import type { CorePort, CoreReply, SttPort, TtsPort, VoiceSettings } from "../src/voice/types";
 
@@ -135,6 +136,45 @@ async function run(items: Item[], core: FakeCore, over: Partial<VoiceSettings> =
   r = await run(["oi", "repete", "fale mais devagar"], core);
   check("repete local", core.sent.length === 1 && r.tts.spoken.filter((x) => x === "Olá.").length === 2, JSON.stringify(r.tts.spoken));
   check("devagar muda rate", r.settings().rate < 1);
+
+
+  // ---- contexto da conversa ----
+  check("substitui data", applyTemporalFragment("crie um lembrete para ligar para o João hoje às 9h", "amanhã") === "crie um lembrete para ligar para o João amanhã às 9h", applyTemporalFragment("crie um lembrete para ligar para o João hoje às 9h", "amanhã"));
+  check("substitui hora", applyTemporalFragment("crie uma tarefa estudar amanhã às 18h", "às 19h").includes("às 19h") && !applyTemporalFragment("crie uma tarefa estudar amanhã às 18h", "às 19h").includes("18h"));
+  check("acrescenta data ausente", applyTemporalFragment("crie uma tarefa estudar", "amanhã") === "crie uma tarefa estudar amanhã");
+  const cx = new ConversationContext();
+  cx.recordSent({ text: "o que tenho hoje", executed: true });
+  const f1 = cx.resolve("E amanhã?", { hasPending: false });
+  check("E amanhã? reaproveita a consulta", f1.kind === "send" && f1.text === "o que tenho amanhã", JSON.stringify(f1));
+  cx.recordSent({ text: "crie uma tarefa estudar hoje", executed: true });
+  const f2 = cx.resolve("e amanhã", { hasPending: false });
+  check("'e amanhã' após criação NÃO vira nova criação", f2.kind === "send" && f2.text === "e amanhã", JSON.stringify(f2));
+  const c1 = cx.resolve("Não, quis dizer amanhã", { hasPending: false });
+  check("correção de ação já executada não duplica", c1.kind === "say" && /duplicar/.test(c1.text), JSON.stringify(c1));
+  cx.recordSent({ text: "crie um lembrete para ligar para o João hoje às 9h", executed: false });
+  const c2 = cx.resolve("Não, eu quis dizer amanhã", { hasPending: true });
+  check("correção de pendente reenvia e cancela a antiga", c2.kind === "correction" && c2.cancelPending && c2.text.includes("amanhã") && !c2.text.includes("hoje"), JSON.stringify(c2));
+  check("Continue sem resto", cx.resolve("Continue", { hasPending: false }).kind === "say");
+  cx.setRemainder(["parte dois"]);
+  check("Continue com resto", cx.resolve("continue", { hasPending: false }).kind === "continue" && cx.nextChunk() === "parte dois");
+  const long = Array.from({ length: 30 }, (_, i) => `Frase número ${i + 1} da resposta.`).join(" ");
+  const ch = speechChunks(long, 200);
+  check("speechChunks divide sem perder texto", ch.length > 2 && ch.every((c) => c.length <= 200) && ch.join(" ").replace(/\s+/g, " ") === long, String(ch.length));
+
+  // sessão: correção de operação pendente nunca é executada
+  core = new FakeCore([{ text: "Vou criar o lembrete. Responda sim.", confirmation: { id: "c1", summary: "Criar lembrete hoje às 9h" } }, { text: "Lembrete criado para amanhã.", confirmation: null }]);
+  r = await run(["crie um lembrete para ligar para o João hoje às 9h", "não, quis dizer amanhã"], core);
+  check("correção cancela a pendente (voz) e reenvia corrigido", core.resolved.length === 1 && core.resolved[0][0] === "c1" && core.resolved[0][1] === false && core.sent.length === 2 && core.sent[1].includes("amanhã"), JSON.stringify({ res: core.resolved, sent: core.sent }));
+
+  // sessão: resposta longa + continue
+  core = new FakeCore([{ text: long, confirmation: null }]);
+  r = await run(["me explique tudo", "continue"], core);
+  check("resposta longa fala o início e 'continue' lê o resto", r.tts.spoken.length >= 2 && r.tts.spoken[0].includes("Diga continue") && core.sent.length === 1, JSON.stringify(r.tts.spoken.map((x) => x.slice(0, 30))));
+
+  // sessão: sem internet continua funcionando se o Core local está disponível
+  core = new FakeCore([{ text: "Feito.", confirmation: null }]);
+  r = await run(["crie uma tarefa"], core);
+  check("sessão envia ao Core quando online() é true", core.sent.length === 1);
 
   console.log(`voice: ${pass} ok, ${fail} falhas`);
   process.exit(fail ? 1 : 0);

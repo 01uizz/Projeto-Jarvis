@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { ToolParams } from "@/features/agent/types";
 import { ActionError } from "./errors";
 
@@ -56,12 +56,12 @@ export function isExpired(createdAt: string | null, now = Date.now()): boolean {
  */
 export class ConfirmationManager {
   constructor(
-    private supabase: SupabaseClient,
+    private db: DataClient,
     private userId: string,
   ) {}
 
   async create(tool: string, params: ToolParams, summary: string): Promise<StoredConfirmation> {
-    const { data, error } = await this.supabase
+    const { data, error } = await this.db
       .from("action_confirmations")
       .insert({ user_id: this.userId, tool, params, summary, status: "pending" })
       .select(COLUMNS)
@@ -71,14 +71,14 @@ export class ConfirmationManager {
   }
 
   async get(id: string): Promise<StoredConfirmation | null> {
-    const { data, error } = await this.supabase.from("action_confirmations").select(COLUMNS).eq("id", id).eq("user_id", this.userId).maybeSingle();
+    const { data, error } = await this.db.from("action_confirmations").select(COLUMNS).eq("id", id).eq("user_id", this.userId).maybeSingle();
     if (error) throw error;
     return (data as StoredConfirmation | null) ?? null;
   }
 
   /** Confirmação pendente mais recente (para "sim" falado/digitado sem botão). */
   async latestPending(): Promise<StoredConfirmation | null> {
-    const { data, error } = await this.supabase
+    const { data, error } = await this.db
       .from("action_confirmations")
       .select(COLUMNS)
       .eq("user_id", this.userId)
@@ -111,7 +111,7 @@ export class ConfirmationManager {
 
   /** Marca como resolvida só se ainda estiver pendente. Retorna false se outra requisição chegou primeiro. */
   async mark(id: string, status: "confirmed" | "cancelled"): Promise<boolean> {
-    const { data, error } = await this.supabase
+    const { data, error } = await this.db
       .from("action_confirmations")
       .update({ status, resolved_at: new Date().toISOString() })
       .eq("id", id)

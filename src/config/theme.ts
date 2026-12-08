@@ -1,6 +1,7 @@
 import type { AccentColor, AutonomyLevel, ThemeMode } from "@/types";
 
 export const ACCENT_COLORS: Record<AccentColor, { label: string; hex: string }> = {
+  cyan: { label: "Ciano", hex: "#42D9F5" },
   red: { label: "Vermelho", hex: "#e5383b" },
   blue: { label: "Azul", hex: "#3b82f6" },
   pink: { label: "Rosa", hex: "#ec4899" },
@@ -8,7 +9,7 @@ export const ACCENT_COLORS: Record<AccentColor, { label: string; hex: string }> 
   yellow: { label: "Amarelo", hex: "#eab308" },
 };
 
-export const DEFAULT_ACCENT: AccentColor = "red";
+export const DEFAULT_ACCENT: AccentColor = "cyan";
 export const DEFAULT_MODE: ThemeMode = "dark";
 export const DEFAULT_AUTONOMY: AutonomyLevel = 1;
 

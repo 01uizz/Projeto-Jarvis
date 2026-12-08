@@ -101,9 +101,9 @@ jobs:
             echo ""
             echo "Link de download: ${URL}"
             echo ""
-            echo "Cadastre a versão em app_releases (SQL Editor do Supabase). Ajuste os nomes das colunas para os reais da sua tabela:"
-            echo '```sql'
-            echo "insert into app_releases (version_name, version_code, download_url, release_notes, is_required)"
-            echo "values ('${VERSION_NAME}', ${VERSION_CODE}, '${URL}', '${NOTES//\'/\'\'}', false);"
+            echo "Publique a versão no servidor JARVIS (ajuste URL e token de administrador):"
+            echo '```bash'
+            echo "curl -X POST \"\$JARVIS_SERVER_URL/releases\" -H \"Authorization: Bearer \$JARVIS_ADMIN_TOKEN\" -H 'Content-Type: application/json' \\"
+            echo "  -d '{\"version_name\":\"${VERSION_NAME}\",\"version_code\":${VERSION_CODE},\"download_url\":\"${URL}\",\"is_required\":false}'"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

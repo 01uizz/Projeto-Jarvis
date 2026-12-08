@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import { getBridge } from "./bridge";
 
 /** id numérico estável a partir do UUID do lembrete (o Android exige inteiro). */
@@ -13,12 +13,12 @@ function notificationId(uuid: string): number {
  * (o Android entrega o alarme local). Sem permissão (ou fora do Android), não agenda nada e não finge.
  * Não é push remoto: lembretes criados depois só são agendados na próxima abertura do app.
  */
-export async function scheduleReminderNotifications(supabase: SupabaseClient, userId: string): Promise<number> {
+export async function scheduleReminderNotifications(db: DataClient, userId: string): Promise<number> {
   const bridge = await getBridge();
   if (bridge.platform !== "android" || (await bridge.notifications.permission()) !== "granted") return 0;
   const now = new Date();
   const until = new Date(now.getTime() + 48 * 3_600_000);
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("reminders")
     .select("id, message, remind_at")
     .eq("user_id", userId)

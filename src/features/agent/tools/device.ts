@@ -16,7 +16,7 @@ export const KNOWN_APPS: Record<string, string> = {
 };
 
 async function dispatch(ctx: ToolContext, capability: string, type: string, payload: Record<string, unknown>, timeoutMs: number): Promise<{ result?: ToolResult; data?: unknown }> {
-  const device = await findOnlineDevice(ctx.supabase, ctx.userId);
+  const device = await findOnlineDevice(ctx.db, ctx.userId);
   if (!device) {
     return {
       result: {
@@ -26,11 +26,11 @@ async function dispatch(ctx: ToolContext, capability: string, type: string, payl
       },
     };
   }
-  const caps = await listCapabilities(ctx.supabase, ctx.userId, device.id);
+  const caps = await listCapabilities(ctx.db, ctx.userId, device.id);
   const ready = capabilityReady(caps, capability);
   if (!ready.ok) return { result: { ok: false, status: "unavailable", message: `${ready.reason} Nada foi executado.` } };
 
-  const out = await runDeviceCommand(ctx.supabase, { userId: ctx.userId, deviceId: device.id, type, payload, timeoutMs });
+  const out = await runDeviceCommand(ctx.db, { userId: ctx.userId, deviceId: device.id, type, payload, timeoutMs });
   if (!out.success) {
     const msg = out.status === "timeout" ? "O aparelho não respondeu a tempo, então não sei se foi executado. Verifique se o app está aberto." : `O aparelho informou falha: ${out.errorMessage ?? out.errorCode ?? "motivo não informado"}.`;
     return { result: { ok: false, status: "error", message: msg } };
@@ -108,9 +108,9 @@ export const deviceStatus: ToolDefinition = {
   implemented: true,
   describe: () => "Ver o estado do seu aparelho",
   async execute(_p, ctx) {
-    const device = await findOnlineDevice(ctx.supabase, ctx.userId);
+    const device = await findOnlineDevice(ctx.db, ctx.userId);
     if (!device) return { ok: true, status: "success", message: "Nenhum aparelho Android está online agora. Abra o JARVIS no celular, conectado à internet." };
-    const caps = await listCapabilities(ctx.supabase, ctx.userId, device.id);
+    const caps = await listCapabilities(ctx.db, ctx.userId, device.id);
     const ok = caps.filter((c) => capabilityReady([c], c.capability).ok).map((c) => c.capability);
     const name = device.device_name ?? `${device.manufacturer ?? ""} ${device.model ?? ""}`.trim() ?? "aparelho";
     return { ok: true, status: "success", message: `${name || "Aparelho"} está online. Capacidades prontas: ${ok.length ? ok.join(", ") : "nenhuma"}.`, data: { device, caps } };

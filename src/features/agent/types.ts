@@ -1,8 +1,8 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { ActionStatus } from "@/types";
 
 export interface ToolContext {
-  supabase: SupabaseClient;
+  db: DataClient;
   userId: string;
   now: Date;
 }

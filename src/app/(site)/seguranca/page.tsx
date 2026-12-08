@@ -6,10 +6,10 @@ export default function Seguranca() {
   return (
     <Page title="Segurança" intro="Como os seus dados e o seu aparelho são protegidos.">
       <Box title="Dados">
-        <p>Tudo fica no Supabase, protegido por RLS: cada usuário só acessa os próprios aparelhos, comandos, conversas, memórias, tarefas e lembretes.</p>
+        <p>Seus dados ficam primeiro no próprio aparelho (banco SQLite local). A sincronização com o servidor JARVIS é isolada por conta: cada usuário só acessa os próprios dados.</p>
       </Box>
       <Box title="Chaves">
-        <p>O aplicativo usa apenas a chave pública (publishable) do Supabase. Chaves privadas nunca vão no APK nem no navegador.</p>
+        <p>O aplicativo guarda apenas o token da sua sessão, que pode ser revogado por aparelho. Chaves privadas nunca vão no APK nem no navegador.</p>
       </Box>
       <Box title="Ações sensíveis">
         <p>Exclusões, e-mails, mensagens e pagamentos exigem confirmação explícita e ficam registrados no histórico de ações. Comandos ao aparelho verificam capacidade e permissão antes de executar.</p>

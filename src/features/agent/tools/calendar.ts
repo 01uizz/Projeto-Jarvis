@@ -23,9 +23,9 @@ export const calendarRead: ToolDefinition = {
     const toIso = to.toISOString();
 
     const [events, tasks, reminders] = await Promise.all([
-      ctx.supabase.from("calendar_events").select("title, starts_at").eq("user_id", ctx.userId).gte("starts_at", fromIso).lte("starts_at", toIso).order("starts_at").limit(20),
-      ctx.supabase.from("tasks").select("title, due_at").eq("user_id", ctx.userId).eq("status", "pending").gte("due_at", fromIso).lte("due_at", toIso).order("due_at").limit(20),
-      ctx.supabase.from("reminders").select("message, remind_at").eq("user_id", ctx.userId).eq("status", "pending").gte("remind_at", fromIso).lte("remind_at", toIso).order("remind_at").limit(20),
+      ctx.db.from("calendar_events").select("title, starts_at").eq("user_id", ctx.userId).gte("starts_at", fromIso).lte("starts_at", toIso).order("starts_at").limit(20),
+      ctx.db.from("tasks").select("title, due_at").eq("user_id", ctx.userId).eq("status", "pending").gte("due_at", fromIso).lte("due_at", toIso).order("due_at").limit(20),
+      ctx.db.from("reminders").select("message, remind_at").eq("user_id", ctx.userId).eq("status", "pending").gte("remind_at", fromIso).lte("remind_at", toIso).order("remind_at").limit(20),
     ]);
     for (const r of [events, tasks, reminders]) if (r.error) throw r.error;
 
@@ -81,7 +81,7 @@ export const calendarCreate: ToolDefinition = {
       location: typeof p.location === "string" ? p.location : null,
       source: "agent",
     };
-    const { data, error } = await ctx.supabase.from("calendar_events").insert(row).select("id").single();
+    const { data, error } = await ctx.db.from("calendar_events").insert(row).select("id").single();
     if (error) throw error;
     if (!data?.id) throw new Error("O evento não foi confirmado pelo banco.");
     return { ok: true, status: "success", message: `Pronto. Criei o evento na sua agenda:\n📅 ${title}\n⏰ ${formatWhen(start)}`, data };
@@ -99,7 +99,7 @@ export const calendarUpdate: ToolDefinition = {
   implemented: true,
   describe: (p) => `Alterar evento "${String(p.match ?? "")}"`,
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "calendar_events", "title", p);
+    const found = await findOwned(ctx.db, ctx.userId, "calendar_events", "title", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei esse evento." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("um evento", found.rows) };
     const patch: Record<string, unknown> = {};
@@ -109,7 +109,7 @@ export const calendarUpdate: ToolDefinition = {
     if (typeof p.description === "string") patch.description = p.description;
     if (typeof p.location === "string") patch.location = p.location;
     if (Object.keys(patch).length === 0) return { ok: false, status: "error", message: "O que você quer mudar nesse evento?" };
-    const { data, error } = await ctx.supabase.from("calendar_events").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("calendar_events").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhum evento foi alterado (verifique as permissões do banco).");
     return { ok: true, status: "success", message: `Pronto. O evento "${found.row.label}" foi atualizado.` };
@@ -127,10 +127,10 @@ export const calendarDelete: ToolDefinition = {
   implemented: true,
   describe: (p) => `Excluir evento "${String(p.match ?? "")}" (definitivo)`,
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "calendar_events", "title", p);
+    const found = await findOwned(ctx.db, ctx.userId, "calendar_events", "title", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei esse evento." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("um evento", found.rows) };
-    const { data, error } = await ctx.supabase.from("calendar_events").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("calendar_events").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhum evento foi excluído (verifique as permissões do banco).");
     return { ok: true, status: "success", message: `Pronto. O evento "${found.row.label}" foi excluído.` };

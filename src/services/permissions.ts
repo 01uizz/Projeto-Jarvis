@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import { DEFAULT_AUTONOMY } from "@/config/theme";
 import type { AutonomyLevel } from "@/types";
 
@@ -11,6 +11,8 @@ export const DEFAULT_PERMISSIONS: Record<string, boolean> = {
   notifications: true,
   device_control: true,
   web_search: true,
+  finance: true,
+  location: false,
   email: false,
   messaging: false,
   payments: false,
@@ -25,15 +27,17 @@ export const PERMISSION_LABELS: Record<string, string> = {
   notifications: "Notificações",
   device_control: "Controlar o meu aparelho Android",
   web_search: "Pesquisa na web",
+  finance: "Controle financeiro (só registro; não movimenta dinheiro)",
+  location: "Localização e Motion (privados)",
   email: "E-mail",
   messaging: "Mensagens (WhatsApp etc.)",
   payments: "Pagamentos",
   purchases: "Compras",
 };
 
-export async function getPermissions(supabase: SupabaseClient, userId: string): Promise<Record<string, boolean>> {
+export async function getPermissions(db: DataClient, userId: string): Promise<Record<string, boolean>> {
   const result = { ...DEFAULT_PERMISSIONS };
-  const { data, error } = await supabase.from("user_permissions").select("permission, granted").eq("user_id", userId);
+  const { data, error } = await db.from("user_permissions").select("permission, granted").eq("user_id", userId);
   if (error) {
     console.error("[JARVIS] user_permissions", error);
     return result;
@@ -44,20 +48,20 @@ export async function getPermissions(supabase: SupabaseClient, userId: string): 
   return result;
 }
 
-export async function setPermission(supabase: SupabaseClient, userId: string, permission: string, granted: boolean): Promise<void> {
-  const { error } = await supabase
+export async function setPermission(db: DataClient, userId: string, permission: string, granted: boolean): Promise<void> {
+  const { error } = await db
     .from("user_permissions")
     .upsert({ user_id: userId, permission, granted }, { onConflict: "user_id,permission" });
   if (error) throw error;
 }
 
-export async function hasPermission(supabase: SupabaseClient, userId: string, permission: string): Promise<boolean> {
-  const all = await getPermissions(supabase, userId);
+export async function hasPermission(db: DataClient, userId: string, permission: string): Promise<boolean> {
+  const all = await getPermissions(db, userId);
   return all[permission] ?? false;
 }
 
-export async function getAutonomy(supabase: SupabaseClient, userId: string): Promise<AutonomyLevel> {
-  const { data, error } = await supabase.from("user_settings").select("autonomy_level").eq("user_id", userId).maybeSingle();
+export async function getAutonomy(db: DataClient, userId: string): Promise<AutonomyLevel> {
+  const { data, error } = await db.from("user_settings").select("autonomy_level").eq("user_id", userId).maybeSingle();
   if (error) {
     console.error("[JARVIS] user_settings", error);
     return DEFAULT_AUTONOMY;
@@ -66,7 +70,7 @@ export async function getAutonomy(supabase: SupabaseClient, userId: string): Pro
   return v === 0 || v === 1 || v === 2 || v === 3 ? (v as AutonomyLevel) : DEFAULT_AUTONOMY;
 }
 
-export async function setAutonomy(supabase: SupabaseClient, userId: string, level: AutonomyLevel): Promise<void> {
-  const { error } = await supabase.from("user_settings").upsert({ user_id: userId, autonomy_level: level }, { onConflict: "user_id" });
+export async function setAutonomy(db: DataClient, userId: string, level: AutonomyLevel): Promise<void> {
+  const { error } = await db.from("user_settings").upsert({ user_id: userId, autonomy_level: level }, { onConflict: "user_id" });
   if (error) throw error;
 }

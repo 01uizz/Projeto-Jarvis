@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import { writeAudit } from "@/services/audit";
 import type { AuditOrigin } from "@/services/audit";
 import type { ActionStatus } from "@/types";
@@ -27,16 +27,16 @@ export interface HistoryRow {
 /** Action History: tudo que o JARVIS tentou (ou recusou) fica em audit_logs, com origem, resultado e erro. */
 export class ActionHistory {
   constructor(
-    private supabase: SupabaseClient,
+    private db: DataClient,
     private userId: string,
   ) {}
 
   record(entry: HistoryEntry): Promise<void> {
-    return writeAudit(this.supabase, { userId: this.userId, ...entry });
+    return writeAudit(this.db, { userId: this.userId, ...entry });
   }
 
   async list(opts: { tool?: string; status?: string; limit?: number } = {}): Promise<HistoryRow[]> {
-    let q = this.supabase
+    let q = this.db
       .from("audit_logs")
       .select("id, action, tool, status, origin, result, error, created_at")
       .eq("user_id", this.userId)

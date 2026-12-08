@@ -1,32 +1,57 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
+import { Agent } from "@/features/agent/agent";
 import type { AgentResponse } from "@/features/agent/agent";
+import { createHybridRouter } from "@/ai/router";
+import { OllamaClient } from "@/ai/ollama";
+import { ProxyClient } from "@/ai/proxy";
 
-/** Cliente do JARVIS Core (rotas /api/core/* no servidor). Usa a sessão real do usuário; nada é simulado. */
-export class CoreUnavailableError extends Error {}
-
-async function call<T>(supabase: SupabaseClient, path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new CoreUnavailableError("Sessão ausente. Entre novamente.");
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 50_000);
+const isNative = () => Boolean((globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+const localOnly = () => {
   try {
-    const res = await fetch(path, { ...init, signal: ctrl.signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` } });
-    const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-    if (!res.ok || !body) throw new CoreUnavailableError(body?.error ?? `O Core respondeu com erro (${res.status}).`);
-    return body;
-  } catch (e) {
-    if (e instanceof CoreUnavailableError) throw e;
-    if (e instanceof DOMException && e.name === "AbortError") throw new CoreUnavailableError("O Core demorou demais para responder.");
-    throw new CoreUnavailableError("Não consegui falar com o Core. Verifique a conexão com a internet.");
-  } finally {
-    clearTimeout(timer);
+    return localStorage.getItem("jarvis.ai.local_only") === "1";
+  } catch {
+    return false;
   }
+};
+
+/** Android: regras locais + IA online (proxy). Computador/navegador: também tenta o Ollama local (só responde se estiver instalado e rodando). */
+function makeAgent(db: DataClient): Agent {
+  const router = createHybridRouter({
+    ollama: isNative() ? undefined : new OllamaClient(),
+    online: new ProxyClient(),
+    prefs: () => ({ localOnly: localOnly(), online: typeof navigator === "undefined" ? true : navigator.onLine }),
+  });
+  return new Agent(db, db.userId, router);
 }
 
+/**
+ * JARVIS Core NO APARELHO. O Action Engine roda localmente sobre o banco local; não há mais rotas de servidor
+ * para executar ações. (A IA online, quando existir, passa por um proxy; o planejador por regras é local.)
+ */
+export class CoreUnavailableError extends Error {}
+
 export const coreClient = {
-  message: (supabase: SupabaseClient, message: string) => call<AgentResponse>(supabase, "/api/core/message", { method: "POST", body: JSON.stringify({ message }) }),
-  resolve: (supabase: SupabaseClient, confirmationId: string, approve: boolean, channel: "button" | "text" | "voice" = "button") =>
-    call<AgentResponse>(supabase, "/api/core/resolve", { method: "POST", body: JSON.stringify({ confirmationId, approve, channel }) }),
-  ping: (supabase: SupabaseClient) => call<{ ok: boolean; time: string }>(supabase, "/api/core/ping", { method: "GET", timeoutMs: 10_000 }),
+  async message(db: DataClient, message: string): Promise<AgentResponse> {
+    try {
+      return await makeAgent(db).handle(message);
+    } catch (e) {
+      console.error("[JARVIS Core]", e);
+      throw new CoreUnavailableError("O Core encontrou um erro inesperado. Tente novamente.");
+    }
+  },
+  async resolve(db: DataClient, confirmationId: string, approve: boolean, channel: "button" | "text" | "voice" = "button"): Promise<AgentResponse> {
+    try {
+      return await makeAgent(db).resolve(confirmationId, approve, channel);
+    } catch (e) {
+      console.error("[JARVIS Core]", e);
+      throw new CoreUnavailableError("O Core encontrou um erro inesperado. Tente novamente.");
+    }
+  },
+  /** Executa uma ação de automação pelo mesmo Action Engine (permissões, confirmação e histórico valem igual). */
+  async runAutomationAction(db: DataClient, tool: string, params: Record<string, unknown>, label: string) {
+    return makeAgent(db).executeTool(tool, params, label, "automation");
+  },
+  async ping(_db: DataClient): Promise<{ ok: boolean; time: string }> {
+    return { ok: true, time: new Date().toISOString() };
+  },
 };

@@ -1,0 +1,7 @@
+# Arquivos do commit-base f7f06b9 que não existem mais (Supabase removido). Apagados pelo workflow.
+migrations
+src/app/api/core
+src/app/auth/callback
+src/core/server.ts
+src/lib/supabase
+tests/fakeSupabase.ts

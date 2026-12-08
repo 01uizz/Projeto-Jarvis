@@ -16,7 +16,7 @@ const STATUS_LABEL: Record<string, string> = { online: "online", connecting: "co
 const REQUESTABLE: Record<string, RequestableCapability> = { microphone: "microphone", speech_recognition: "microphone", notifications: "notifications", location: "location" };
 
 export function DevicesPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const rt = useDeviceRuntime();
   const toast = useToast();
   const [devices, setDevices] = useState<Device[]>([]);
@@ -25,12 +25,12 @@ export function DevicesPanel() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setLoading(true);
     try {
-      const list = await listDevices(supabase, user.id);
+      const list = await listDevices(db, user.id);
       setDevices(list);
-      const entries = await Promise.all(list.map(async (d) => [d.id, await listCapabilities(supabase, user.id, d.id)] as const));
+      const entries = await Promise.all(list.map(async (d) => [d.id, await listCapabilities(db, user.id, d.id)] as const));
       setCaps(Object.fromEntries(entries));
       setError(null);
     } catch (e) {
@@ -38,15 +38,15 @@ export function DevicesPanel() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const setStatus = async (d: Device, status: "blocked" | "revoked" | "offline") => {
-    if (!supabase || !user) return;
-    const { error: err } = await supabase.from("devices").update({ status }).eq("id", d.id).eq("user_id", user.id);
+    if (!db || !user) return;
+    const { error: err } = await db.from("devices").update({ status }).eq("id", d.id).eq("user_id", user.id);
     if (err) toast(friendlyError(err), "error");
     else await load();
   };

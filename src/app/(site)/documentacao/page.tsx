@@ -9,10 +9,10 @@ export default function Documentacao() {
         <pre className="overflow-x-auto rounded-xl bg-surface-2 p-3 text-xs leading-relaxed text-text">{`Site → Download do APK → Android (JARVIS)
 Android → Login → Permissões → Onboarding → Registro do aparelho
 Chat/Voz → JARVIS Core (rotas de API no servidor)
-Core → ferramentas (tarefas, lembretes, agenda, memória…) → Supabase
+Action Engine (no aparelho) → ferramentas (tarefas, lembretes, agenda, memória…) → SQLite local → sincronização → servidor JARVIS
 Core → device_commands → Realtime → Ponte Android → execução
 Ponte Android → device_command_results → Core → resposta`}</pre>
-        <p>Toda a persistência está no Supabase, com RLS por usuário. O Android nunca guarda chaves privadas.</p>
+        <p>A persistência é local (SQLite) e sincroniza com o servidor JARVIS, isolada por usuário. O Android nunca guarda chaves privadas.</p>
       </Box>
       <Box title="Exemplos de comandos">
         <ul className="list-disc space-y-1 pl-5">

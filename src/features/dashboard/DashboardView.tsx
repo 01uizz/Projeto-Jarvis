@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "@/components/Providers";
 import { Badge, Button, Card, ErrorState, Loading } from "@/components/ui";
+import { CoreOrb } from "@/features/voice/CoreOrb";
 import { AUTONOMY_LABELS } from "@/config/theme";
 import { friendlyError } from "@/lib/errors";
 import { getAutonomy } from "@/services/permissions";
@@ -58,12 +59,12 @@ function Section({ title, action, children }: { title: string; action?: { label:
 }
 
 export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void }) {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const [data, setData] = useState<DashData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setError(null);
     const now = new Date();
     const nowIso = now.toISOString();
@@ -71,17 +72,17 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
     const dayEnd = endOfDay(now).toISOString();
     try {
       const [profile, openTasks, dueToday, overdue, tasks, events, reminders, unread, notifications, activity, autonomy] = await Promise.all([
-        supabase.from("profiles").select("display_name, username").eq("id", user.id).maybeSingle(),
-        supabase.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending"),
-        supabase.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending").gte("due_at", dayStart).lte("due_at", dayEnd),
-        supabase.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending").lt("due_at", dayStart),
-        supabase.from("tasks").select("id, title, due_at").eq("user_id", user.id).eq("status", "pending").order("due_at", { ascending: true, nullsFirst: false }).limit(5),
-        supabase.from("calendar_events").select("id, title, starts_at").eq("user_id", user.id).gte("starts_at", nowIso).order("starts_at").limit(4),
-        supabase.from("reminders").select("id, message, remind_at").eq("user_id", user.id).eq("status", "pending").gte("remind_at", nowIso).order("remind_at").limit(4),
-        supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
-        supabase.from("notifications").select("id, title, body, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(3),
-        supabase.from("audit_logs").select("id, tool, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(5),
-        getAutonomy(supabase, user.id),
+        db.from("profiles").select("display_name, username").eq("id", user.id).maybeSingle(),
+        db.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending"),
+        db.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending").gte("due_at", dayStart).lte("due_at", dayEnd),
+        db.from("tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", "pending").lt("due_at", dayStart),
+        db.from("tasks").select("id, title, due_at").eq("user_id", user.id).eq("status", "pending").order("due_at", { ascending: true, nullsFirst: false }).limit(5),
+        db.from("calendar_events").select("id, title, starts_at").eq("user_id", user.id).gte("starts_at", nowIso).order("starts_at").limit(4),
+        db.from("reminders").select("id, message, remind_at").eq("user_id", user.id).eq("status", "pending").gte("remind_at", nowIso).order("remind_at").limit(4),
+        db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
+        db.from("notifications").select("id, title, body, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(3),
+        db.from("audit_logs").select("id, tool, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }).limit(5),
+        getAutonomy(db, user.id),
       ]);
       const failed = [profile, openTasks, dueToday, overdue, tasks, events, reminders, unread, notifications, activity].find((r) => r.error);
       if (failed?.error) throw failed.error;
@@ -102,7 +103,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
     } catch (e) {
       setError(friendlyError(e, "Não foi possível carregar o painel."));
     }
-  }, [supabase, user]);
+  }, [db, user]);
 
   useEffect(() => {
     load();
@@ -126,6 +127,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
 
   return (
     <div className="h-full space-y-3 overflow-y-auto px-4 pb-6 pt-4">
+      <div className="flex justify-center py-2" style={{ transform: "scale(0.7)", transformOrigin: "center" }}>
+        <CoreOrb state="idle" label="Núcleo do JARVIS" />
+      </div>
       <header>
         <p className="text-sm text-muted">{greeting()}</p>
         <h1 className="text-2xl font-semibold">{data.name ?? "Olá"}</h1>

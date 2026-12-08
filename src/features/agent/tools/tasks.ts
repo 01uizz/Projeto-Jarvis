@@ -24,7 +24,7 @@ export const createTask: ToolDefinition = {
     const priority = PRIORITIES.includes(p.priority as TaskPriority) ? (p.priority as TaskPriority) : "medium";
     const due_at = typeof p.due_at === "string" ? p.due_at : null;
     const category = typeof p.category === "string" && p.category ? p.category : null;
-    const { data, error } = await ctx.supabase
+    const { data, error } = await ctx.db
       .from("tasks")
       .insert({ user_id: ctx.userId, title, due_at, priority, category, status: "pending", source: "agent" })
       .select("id")
@@ -46,7 +46,7 @@ export const listTasks: ToolDefinition = {
   implemented: true,
   describe: () => "Listar tarefas pendentes",
   async execute(_p, ctx) {
-    const { data, error } = await ctx.supabase
+    const { data, error } = await ctx.db
       .from("tasks")
       .select("title, due_at, priority")
       .eq("user_id", ctx.userId)
@@ -75,7 +75,7 @@ export const updateTask: ToolDefinition = {
     return `Editar tarefa "${String(p.match ?? "")}"`;
   },
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "tasks", "title", p);
+    const found = await findOwned(ctx.db, ctx.userId, "tasks", "title", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei essa tarefa." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("uma tarefa", found.rows) };
 
@@ -86,7 +86,7 @@ export const updateTask: ToolDefinition = {
     if (p.status === "done") Object.assign(patch, { status: "done", completed_at: new Date().toISOString() });
     if (p.status === "pending") Object.assign(patch, { status: "pending", completed_at: null });
 
-    const { data, error } = await ctx.supabase.from("tasks").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("tasks").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhuma tarefa foi alterada (verifique as permissões do banco).");
     const verb = p.status === "done" ? "concluída" : p.status === "pending" ? "reaberta" : "atualizada";
@@ -105,10 +105,10 @@ export const deleteTask: ToolDefinition = {
   implemented: true,
   describe: (p) => `Excluir tarefa "${String(p.match ?? "")}" (definitivo)`,
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "tasks", "title", p);
+    const found = await findOwned(ctx.db, ctx.userId, "tasks", "title", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei essa tarefa." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("uma tarefa", found.rows) };
-    const { data, error } = await ctx.supabase.from("tasks").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("tasks").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhuma tarefa foi excluída (verifique as permissões do banco).");
     return { ok: true, status: "success", message: `Pronto. A tarefa "${found.row.label}" foi excluída.` };

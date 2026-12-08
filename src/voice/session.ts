@@ -1,7 +1,8 @@
 import { parseConfirmationReply } from "@/core/engine/confirmationManager";
 import { DEFAULT_VOICE_SETTINGS, VoiceError } from "./types";
 import type { CoreReply, CorePort, CoreState, SttPort, TtsPort, VoiceSettings } from "./types";
-import { parseVoiceCommand, stripWakeWord, toSpeech } from "./text";
+import { ConversationContext } from "./context";
+import { parseVoiceCommand, speechChunks, stripWakeWord, toSpeech } from "./text";
 
 export interface VoiceLine {
   role: "user" | "assistant" | "system";
@@ -42,6 +43,7 @@ export class VoiceSession {
   private lastSpoken = "";
   private ambiguity = 0;
   private buttonWaiter: ((approve: boolean) => void) | null = null;
+  private ctx = new ConversationContext();
 
   constructor(private deps: SessionDeps) {
     this.snap = { state: "idle", running: false, lines: [], pending: null, needsButton: false, error: null, settings: deps.settings() ?? DEFAULT_VOICE_SETTINGS };
@@ -171,14 +173,29 @@ export class VoiceSession {
       return void (await this.say("Não há nenhuma operação pendente para cancelar."));
     }
 
-    if (this.snap.pending) return void (await this.handleConfirmationReply(text));
+    if (this.snap.pending) {
+      const d = this.ctx.resolve(text, { hasPending: true });
+      if (d.kind === "correction") {
+        await this.resolvePending(false, "voice"); // a operação antiga nunca é executada
+        return void (await this.sendToCore(d.text));
+      }
+      return void (await this.handleConfirmationReply(text));
+    }
 
+    const decision = this.ctx.resolve(text, { hasPending: false });
+    if (decision.kind === "continue") return void (await this.say(this.ctx.nextChunk() ?? "Não há mais nada.", false));
+    if (decision.kind === "say") return void (await this.say(decision.text));
+    return void (await this.sendToCore(decision.text));
+  }
+
+  private async sendToCore(text: string): Promise<void> {
     if (!this.deps.core.online()) {
       this.set({ state: "offline" });
       await this.say("Estou sem conexão com a internet. Sem ela só consigo executar comandos de voz locais, como parar, repetir e falar mais devagar.");
       return;
     }
     this.set({ state: "thinking" });
+    this.ctx.recordSent({ text, executed: false });
     try {
       await this.handleReply(await this.deps.core.message(text));
     } catch (e) {
@@ -243,7 +260,10 @@ export class VoiceSession {
       return;
     }
     this.set({ pending: null, needsButton: false });
-    await this.say(toSpeech(r.text), false);
+    this.ctx.markExecuted();
+    const chunks = speechChunks(r.text);
+    this.ctx.setRemainder(chunks.slice(1));
+    await this.say(chunks.length > 1 ? `${chunks[0]} Diga continue para ouvir o resto.` : (chunks[0] ?? ""), false);
   }
 
   /** Fala (se habilitado). `log` adiciona a frase ao histórico da tela. */

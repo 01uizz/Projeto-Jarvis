@@ -25,7 +25,7 @@ export const createReminder: ToolDefinition = {
     if (!validIso(p.remind_at)) {
       return { ok: false, status: "error", message: "Preciso de uma data e um horário. Por exemplo: \"amanhã às 8\"." };
     }
-    const { data, error } = await ctx.supabase
+    const { data, error } = await ctx.db
       .from("reminders")
       .insert({ user_id: ctx.userId, message, remind_at: p.remind_at, status: "pending", source: "agent" })
       .select("id")
@@ -52,7 +52,7 @@ export const updateReminder: ToolDefinition = {
   implemented: true,
   describe: (p) => `Alterar lembrete "${String(p.match ?? "")}"`,
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "reminders", "message", p);
+    const found = await findOwned(ctx.db, ctx.userId, "reminders", "message", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei esse lembrete." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("um lembrete", found.rows) };
     const patch: Record<string, unknown> = {};
@@ -60,7 +60,7 @@ export const updateReminder: ToolDefinition = {
     if (validIso(p.remind_at)) Object.assign(patch, { remind_at: p.remind_at, status: "pending" });
     if (p.status === "pending" || p.status === "cancelled") patch.status = p.status;
     if (Object.keys(patch).length === 0) return { ok: false, status: "error", message: "O que você quer mudar nesse lembrete?" };
-    const { data, error } = await ctx.supabase.from("reminders").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("reminders").update(patch).eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhum lembrete foi alterado (verifique as permissões do banco).");
     return { ok: true, status: "success", message: `Pronto. O lembrete "${found.row.label}" foi atualizado.` };
@@ -78,10 +78,10 @@ export const deleteReminder: ToolDefinition = {
   implemented: true,
   describe: (p) => `Excluir lembrete "${String(p.match ?? "")}" (definitivo)`,
   async execute(p, ctx) {
-    const found = await findOwned(ctx.supabase, ctx.userId, "reminders", "message", p);
+    const found = await findOwned(ctx.db, ctx.userId, "reminders", "message", p);
     if (found.kind === "none") return { ok: false, status: "error", message: "Não encontrei esse lembrete." };
     if (found.kind === "many") return { ok: false, status: "error", message: ambiguityMessage("um lembrete", found.rows) };
-    const { data, error } = await ctx.supabase.from("reminders").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
+    const { data, error } = await ctx.db.from("reminders").delete().eq("id", found.row.id).eq("user_id", ctx.userId).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("Nenhum lembrete foi excluído (verifique as permissões do banco).");
     return { ok: true, status: "success", message: `Pronto. O lembrete "${found.row.label}" foi excluído.` };

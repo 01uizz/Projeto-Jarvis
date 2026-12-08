@@ -9,7 +9,7 @@ export default async function Download() {
   const { releases, error } = await fetchReleasesPublic(1);
   const latest = releases[0];
   return (
-    <Page title="Baixar JARVIS para Android" intro="A versão abaixo vem direto da tabela app_releases do Supabase.">
+    <Page title="Baixar JARVIS para Android" intro="A versão abaixo vem direto do servidor JARVIS.">
       {error ? (
         <Box title="Não foi possível consultar a versão atual">
           <p className="text-danger">{error}</p>
@@ -18,7 +18,7 @@ export default async function Download() {
         <ReleaseCard release={latest} latest />
       ) : (
         <Box title="Nenhuma versão publicada">
-          <p>Ainda não existe nenhuma linha em app_releases. Assim que o APK for publicado e cadastrado, o botão de download aparece aqui.</p>
+          <p>Ainda não existe nenhuma versão publicada no servidor. Assim que o APK for publicado e publicado, o botão de download aparece aqui.</p>
         </Box>
       )}
       <Box title="Antes de instalar">

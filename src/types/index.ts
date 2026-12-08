@@ -99,6 +99,6 @@ export interface Profile {
   onboarding_completed: boolean | null;
 }
 
-export type AccentColor = "red" | "blue" | "pink" | "orange" | "yellow";
+export type AccentColor = "cyan" | "red" | "blue" | "pink" | "orange" | "yellow";
 export type ThemeMode = "dark" | "light" | "system";
 export type AutonomyLevel = 0 | 1 | 2 | 3;

@@ -45,7 +45,7 @@ export interface NativeBridge {
   /** Metadados do app instalado (null fora do Android). */
   getAppInfo(): Promise<AppInfo | null>;
   getDeviceInfo(): Promise<DeviceInfo | null>;
-  /** Armazenamento de preferências do app (só para o identificador do aparelho; dados reais ficam no Supabase). */
+  /** Armazenamento de preferências do app (só para o identificador do aparelho; dados reais ficam no banco local). */
   storage: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;

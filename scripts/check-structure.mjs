@@ -28,8 +28,8 @@ for (const f of files) {
       if (!resolves(join(src, spec.slice(2)))) errors.push(`${rel}: import não resolve: ${spec}`);
     } else if (spec.startsWith(".")) {
       if (!resolves(resolve(dirname(f), spec))) errors.push(`${rel}: import relativo não resolve: ${spec}`);
-    } else if (/^@capacitor/.test(spec) && rel !== join("src", "android", "bridge", "native.ts")) {
-      errors.push(`${rel}: módulo nativo ${spec} fora de src/android/bridge/native.ts`);
+    } else if (/^@capacitor/.test(spec) && rel !== join("src", "android", "bridge", "native.ts") && rel !== join("src", "data", "adapters", "capacitorSqlite.ts")) {
+      errors.push(`${rel}: módulo nativo ${spec} fora de src/android/bridge/native.ts e de src/data/adapters/capacitorSqlite.ts`);
     }
   }
   if (/service_role/.test(text) && !/\.test\(|\* .*service_role|\/\/.*service_role/.test(text)) errors.push(`${rel}: menciona service_role`);

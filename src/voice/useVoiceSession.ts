@@ -13,7 +13,7 @@ import type { CorePort, CoreReply, VoiceSettings } from "./types";
 
 /** Liga a sessão de voz ao Core real e ao histórico de conversas (as falas aparecem no Chat). */
 export function useVoiceSession() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const [settings, setSettingsState] = useState<VoiceSettings>(() => (typeof window === "undefined" ? loadVoiceSettings() : loadVoiceSettings()));
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -27,32 +27,32 @@ export function useVoiceSession() {
 
   const tts = useMemo(() => createTts(), []);
   const session = useMemo(() => {
-    if (!supabase || !user) return null;
+    if (!db || !user) return null;
     let conversationId: string | null = null;
     const msgFor = new Map<string, { id: string; metadata: MessageMetadata }>();
-    const convo = async () => (conversationId ??= await getOrCreateConversation(supabase, user.id));
+    const convo = async () => (conversationId ??= await getOrCreateConversation(db, user.id));
 
     const persist = async (r: CoreReply & { raw?: unknown }, actions: unknown, confirmation: unknown) => {
-      const saved = await saveMessage(supabase, user.id, await convo(), "assistant", r.text, { actions, confirmation } as MessageMetadata);
+      const saved = await saveMessage(db, user.id, await convo(), "assistant", r.text, { actions, confirmation } as MessageMetadata);
       if (r.confirmation) msgFor.set(r.confirmation.id, { id: saved.id, metadata: saved.metadata ?? ({} as MessageMetadata) });
     };
 
     const core: CorePort = {
-      online: () => (typeof navigator === "undefined" ? true : navigator.onLine),
+      online: () => true, // o Action Engine roda no aparelho: não depende de internet
       async message(text) {
-        await saveMessage(supabase, user.id, await convo(), "user", text);
-        const res = await coreClient.message(supabase, text);
+        await saveMessage(db, user.id, await convo(), "user", text);
+        const res = await coreClient.message(db, text);
         const reply: CoreReply = { text: res.text, confirmation: res.confirmation ? { id: res.confirmation.id, summary: res.confirmation.summary, financial: res.confirmation.financial } : null };
         await persist(reply, res.actions, res.confirmation);
         return reply;
       },
       async resolve(id, approve, channel) {
-        const res = await coreClient.resolve(supabase, id, approve, channel);
+        const res = await coreClient.resolve(db, id, approve, channel);
         const reply: CoreReply = { text: res.text, confirmation: null, keepPending: res.keepPending };
         if (!res.keepPending) {
           const prev = msgFor.get(id);
           if (prev?.metadata?.confirmation) {
-            await updateMessageMetadata(supabase, user.id, prev.id, { ...prev.metadata, confirmation: { ...prev.metadata.confirmation, status: approve ? "confirmed" : "cancelled" } });
+            await updateMessageMetadata(db, user.id, prev.id, { ...prev.metadata, confirmation: { ...prev.metadata.confirmation, status: approve ? "confirmed" : "cancelled" } });
             msgFor.delete(id);
           }
         }
@@ -61,7 +61,7 @@ export function useVoiceSession() {
       },
     };
     return new VoiceSession({ stt: createStt(), tts, core, settings: () => settingsRef.current, onSettings: setSettings });
-  }, [supabase, user, tts, setSettings]);
+  }, [db, user, tts, setSettings]);
 
   useEffect(() => {
     if (!session) return;

@@ -1,13 +1,4 @@
-/**
- * Estrutura ESPERADA das tabelas do Android/Core que já existem no Supabase.
- *
- * O prompt do projeto define os NOMES das tabelas e de alguns campos (ex.: device_command_results:
- * command_id, device_id, success, result, error_code, error_message, execution_time_ms), mas não a
- * lista completa de colunas das demais. Os nomes marcados como ASSUMIDO abaixo foram deduzidos do
- * prompt. Eles ficam TODOS aqui, num único lugar, e o Diagnóstico (Mais → Diagnóstico) confere cada um
- * no banco real. Se algum não existir, o app mostra exatamente qual tabela/coluna falta, e NADA é
- * alterado no banco automaticamente. Corrija este arquivo (nome real) ou adicione a coluna no Supabase.
- */
+/** Tipos e nomes dos módulos Android (tabelas devices, device_capabilities, device_commands…). O esquema real está em src/data/schema.ts. */
 export const DEVICE_SCHEMA = {
   devices: {
     // ASSUMIDO: id, user_id, device_name, manufacturer, model, android_version, app_version, device_identifier,

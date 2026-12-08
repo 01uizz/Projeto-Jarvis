@@ -1,7 +1,7 @@
 /* JARVIS service worker.
  * Objetivo: tornar o app instalável e abrir a "casca" quando a rede falhar.
  * NÃO faz sincronização em segundo plano nem push: lembretes só aparecem com o app aberto.
- * Nunca guarda respostas do Supabase (outro domínio) nem requisições que não sejam GET. */
+ * Nunca guarda respostas do servidor JARVIS (outro domínio) nem requisições que não sejam GET. */
 const VERSION = "jarvis-v2";
 const SHELL = ["/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // Supabase e outros domínios passam direto
+  if (url.origin !== self.location.origin) return; // servidor JARVIS e outros domínios passam direto
   if (url.pathname.startsWith("/auth/")) return; // fluxo de login/e-mail nunca vem do cache
 
   if (url.pathname.startsWith("/api/")) return; // Core: nunca em cache

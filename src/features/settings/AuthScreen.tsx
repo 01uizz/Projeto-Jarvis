@@ -6,9 +6,10 @@ import { Button, Card, Input } from "@/components/ui";
 import { useAuth } from "@/components/Providers";
 import { friendlyError } from "@/lib/errors";
 import { evaluatePassword, isValidUsername, normalizeUsername, USERNAME_RULES } from "@/lib/password";
-import { authCallbackUrl } from "@/lib/site";
+import { getServerUrl, isValidServerUrl, setServerUrl } from "@/auth/serverConfig";
+import { usernameAvailable } from "@/auth/authClient";
 
-type Mode = "login" | "signup" | "reset";
+type Mode = "login" | "signup";
 
 const BAR_COLORS = ["bg-danger", "bg-orange-500", "bg-yellow-500", "bg-success"];
 
@@ -36,15 +37,16 @@ export function PasswordMeter({ password }: { password: string }) {
 }
 
 export function AuthScreen() {
-  const { supabase } = useAuth();
+  const { signIn, signUp } = useAuth();
+  const [server, setServer] = useState(() => getServerUrl());
   const [mode, setMode] = useState<Mode>("login");
+  const [identifier, setIdentifier] = useState("");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pendingConfirmation, setPendingConfirmation] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
   const strength = evaluatePassword(password);
@@ -52,7 +54,6 @@ export function AuthScreen() {
   const switchMode = (m: Mode) => {
     setMode(m);
     setMessage(null);
-    setPendingConfirmation(false);
   };
 
   const validateSignup = (): string | null => {
@@ -65,31 +66,28 @@ export function AuthScreen() {
   };
 
   const usernameTaken = async (u: string): Promise<boolean | null> => {
-    if (!supabase) return null;
-    const { data, error } = await supabase.rpc("username_available", { name: u });
-    if (error) {
-      // Função ainda não criada (migração 002 pendente): segue, o banco garante a unicidade depois.
-      console.warn("[JARVIS] username_available indisponível", error);
-      return null;
-    }
-    return data === false;
+    const free = await usernameAvailable(u);
+    return free === null ? null : !free;
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
     setBusy(true);
     setMessage(null);
     try {
+      if (!isValidServerUrl(server)) {
+        setMessage({ text: "Informe o endereço do servidor JARVIS (https://...).", error: true });
+        return;
+      }
+      setServerUrl(server);
       if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw error;
+        await signIn(identifier.trim(), password);
         try {
           window.sessionStorage.setItem("jarvis.just_logged_in", "1"); // consumido pelo registro do aparelho (evento login)
         } catch {
           /* sem sessionStorage: o evento de login não é registrado */
         }
-      } else if (mode === "signup") {
+      } else {
         const problem = validateSignup();
         if (problem) {
           setMessage({ text: problem, error: true });
@@ -100,20 +98,7 @@ export function AuthScreen() {
           setMessage({ text: "Esse username já está em uso. Escolha outro.", error: true });
           return;
         }
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            emailRedirectTo: authCallbackUrl(),
-            data: { username: u, display_name: displayName.trim() || null },
-          },
-        });
-        if (error) throw error;
-        if (!data.session) setPendingConfirmation(true);
-      } else {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: authCallbackUrl("recovery") });
-        if (error) throw error;
-        setMessage({ text: "Se houver uma conta com esse e-mail, enviamos um link de recuperação.", error: false });
+        await signUp({ username: u, email: email.trim() || undefined, password, display_name: displayName.trim() || undefined });
       }
     } catch (err) {
       setMessage({ text: friendlyError(err), error: true });
@@ -122,35 +107,7 @@ export function AuthScreen() {
     }
   };
 
-  const resend = async () => {
-    if (!supabase) return;
-    setBusy(true);
-    const { error } = await supabase.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: authCallbackUrl() } });
-    setMessage(error ? { text: friendlyError(error), error: true } : { text: "Enviamos o e-mail de confirmação novamente.", error: false });
-    setBusy(false);
-  };
-
-  const title = mode === "login" ? "Entrar" : mode === "signup" ? "Criar conta" : "Recuperar acesso";
-
-  if (pendingConfirmation) {
-    return (
-      <main className="flex min-h-dvh items-center justify-center px-4 py-8">
-        <div className="anim-in w-full max-w-sm space-y-4 text-center">
-          <h1 className="text-xl font-semibold">Confirme seu e-mail</h1>
-          <p className="text-sm text-muted">
-            Enviamos um link para <span className="text-text">{email}</span>. Abra o e-mail e toque no link para ativar a conta. Se ele não chegar, olhe a pasta de spam.
-          </p>
-          {message ? <p className={`text-sm ${message.error ? "text-danger" : "text-success"}`}>{message.text}</p> : null}
-          <Button variant="secondary" className="w-full" loading={busy} onClick={resend}>
-            Reenviar e-mail
-          </Button>
-          <button className="min-h-9 text-sm text-muted underline" onClick={() => switchMode("login")}>
-            Voltar para o login
-          </button>
-        </div>
-      </main>
-    );
-  }
+  const title = mode === "login" ? "Entrar" : "Criar conta";
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-8">
@@ -163,9 +120,13 @@ export function AuthScreen() {
         <Card>
           <form onSubmit={submit} className="space-y-4" noValidate={mode === "signup"}>
             <h2 className="font-medium">{title}</h2>
-            <Input label="E-mail" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input label="Servidor JARVIS" type="url" autoCapitalize="none" inputMode="url" required value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://jarvis.seudominio.com" />
+            {mode === "login" ? (
+              <Input label="Usuário ou e-mail" autoComplete="username" autoCapitalize="none" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+            ) : null}
             {mode === "signup" ? (
               <>
+                <Input label="E-mail (opcional)" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                 <Input
                   label="Username"
                   autoComplete="username"
@@ -179,7 +140,7 @@ export function AuthScreen() {
                 <Input label="Nome de exibição (opcional)" autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </>
             ) : null}
-            {mode !== "reset" ? (
+            {(
               <Input
                 label="Senha"
                 type="password"
@@ -189,7 +150,7 @@ export function AuthScreen() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-            ) : null}
+            )}
             {mode === "signup" ? (
               <>
                 <PasswordMeter password={password} />
@@ -217,9 +178,7 @@ export function AuthScreen() {
               <button className="min-h-9 underline" onClick={() => switchMode("signup")}>
                 Criar uma conta
               </button>
-              <button className="min-h-9 underline" onClick={() => switchMode("reset")}>
-                Esqueci minha senha
-              </button>
+              <p className="max-w-xs text-center text-xs">Recuperação de senha por e-mail ainda não está disponível. Dentro do app, em Segurança, você troca a senha estando conectado.</p>
             </>
           )}
         </div>

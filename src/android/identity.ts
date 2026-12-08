@@ -2,7 +2,7 @@ import { getBridge } from "./bridge";
 
 /**
  * Identificador do aparelho GERADO pelo aplicativo (UUID). Não usa IMEI nem outros identificadores restritos.
- * Fica nas preferências do app só para ele se reconhecer; os dados do aparelho vivem no Supabase.
+ * Fica nas preferências do app só para ele se reconhecer; os dados do aparelho vivem no banco local e sincronizam com o servidor.
  */
 const KEY = "jarvis.device_identifier";
 

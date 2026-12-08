@@ -40,4 +40,52 @@ Testes (lógica com portas falsas; **não** é teste em aparelho): `npm run test
 
 Limites honestos: a palavra "Jarvis" só vale com a tela de voz aberta (ou como prefixo); sem escuta permanente, sem interrupção falando por cima, sem contexto entre frases ("E amanhã?") e sem correção "não, eu quis dizer…"; atalho/widget/serviço em primeiro plano exigem código nativo (não feito); o STT do navegador/Android costuma usar serviço do Google (internet); `npm run build` e teste em aparelho real **não foram executados**.
 
+## Reestruturação sem Supabase — Passo 1: camada de dados local (2026-11-29)
+
+Estado: **Concluído e testado (SQLite real do Node)**; adaptadores de Android/Tauri/WASM ainda **não iniciados**.
+
+- `src/data/`: `types` (porta `Database`), `schema` (32 tabelas sincronizáveis + tabelas locais), `migrations` (v1), `migrate` (checksum, downgrade, integridade, backup pré-migração), `repo` (repositório genérico: rev, exclusão lógica, fila `sync_outbox` na mesma transação, upsertBy), `backup` (export/import com hash, tudo-ou-nada).
+- `server/db/nodeSqlite.ts`: adaptador `node:sqlite` com transações aninhadas (savepoint).
+- `npm run test:data`: 35 verificações passaram. `check:structure`, `test:engine`, `test:voice` continuam passando.
+- Próximo: portar módulos, migrador, visual.
+
+### Passo 2: servidor próprio + sincronização (2026-11-29)
+Estado: **Concluído e testado por HTTP real em localhost** (não testado hospedado, nem em aparelho).
+- `server/app.ts` (Node, `node:sqlite`, scrypt, tokens HMAC, refresh rotativo, revogação imediata, limite de tentativas, SSE, backup), `server/main.ts` (variáveis `JARVIS_SECRET`, `JARVIS_DB`, `PORT`).
+- `src/sync/transport.ts` (interface `SyncTransport` + `HttpTransport` com refresh automático) e `src/sync/engine.ts` (fila, recuo exponencial, cursor, conflitos locais).
+- Conflitos: **por campo**, vence a alteração mais recente; perdedor guardado em `conflicts` (servidor) e `sync_conflicts` (aparelho). Exclusão propaga.
+- `npm run test:sync`: 40 verificações (dois aparelhos, offline, idempotência, conflitos, isolamento entre contas, expiração/refresh, revogação, troca de senha, SSE, backup).
+
+### Passo 3: Action Engine sobre o banco local (2026-11-29)
+Estado: **Concluído e testado (SQLite real do Node)**; ainda **não ligado à interface** (Providers/telas continuam no cliente antigo).
+- `src/data/client.ts` (`DataClient`): interface de consulta encadeada (`from/select/eq/in/is/lt/gt/ilike/order/limit/single/maybeSingle/insert/update/delete/upsert`, count/head) sobre o banco local. Escritas passam pelo `Repo` (rev, exclusão lógica, fila de sync). Isolamento por usuário no lugar do RLS. Valores sempre parametrizados; nomes de coluna validados contra o esquema.
+- `npm run test:client` 22/22. `npm run test:engine-local` 13/13: o **Action Engine real** (criar/excluir tarefa, confirmação única, expiração, permissão revogada, financeiro só por botão, lembrete, histórico) rodando em SQLite, sem Supabase e sem banco falso.
+- Próximo: autenticação própria no app, ligar Providers/telas ao banco local + sync, remover `@supabase/*`.
+
+### Passo 4: app ligado ao banco local, Supabase removido do código (2026-11-30)
+Estado: **Implementado, aguardando build e teste real** (a lógica está testada; a interface, o SQLite do Android e o SQLite WASM do navegador só podem ser provados no build da Vercel e em aparelho).
+- Providers: sessão própria (`src/auth/*`), banco local por usuário (`src/data/runtime.ts`), sincronização periódica/ao voltar a internet. Core local (`src/core/coreClient.ts` roda o Agent no aparelho). Realtime trocado por fila local consultada em intervalo. Diagnóstico reescrito (banco local, gravação, isolamento, servidor, fila).
+- Adaptadores: `src/data/adapters/capacitorSqlite.ts` (Android) e `webSqlite.ts` (WASM + IndexedDB). **Nunca executados** (sem npm aqui); pacotes: `@capacitor-community/sqlite ^7`, `@sqlite.org/sqlite-wasm latest` (versão a fixar após o primeiro build).
+- Removidos: `src/lib/supabase/`, `src/app/api/core/*`, `src/core/server.ts`, `src/app/auth/callback`, dependências `@supabase/*`, variáveis `NEXT_PUBLIC_SUPABASE_*`. SQL antigo movido para `docs/legado-supabase/` (referência).
+- Servidor: novo `GET/POST /releases` (versões do app para o site e atualização).
+- `npm run verify:independencia`: **OK** (nenhuma referência ao Supabase fora da documentação histórica). Todos os testes seguem passando.
+- Perdido de propósito: confirmação/recuperação de senha por e-mail (precisa de SMTP). Troca de senha logado funciona.
+- Não feito ainda: migração de contas/dados antigos (o Supabase está pausado e o usuário não quer usá-lo; migrador só se ele pedir e restaurar o projeto).
+
+### Passo 5: identidade visual e navegação adaptativa (2026-11-30)
+Estado: **Implementado, aguardando build e conferência visual real** (nunca renderizado aqui: `next build` não roda neste ambiente).
+- Tokens oficiais (#080D16, #0D1522, #121E2D, #19283A, #42D9F5, #168FCB, #9AEFFF, #EDF5FC, #8EA2B8, #24364A, #48D6A0, #F2B85B, #F16F7A), fontes Inter + Space Grotesk (`next/font`), fundo com brilho ciano, ciano como cor padrão (outras cores de destaque continuam opcionais), tema claro mantido.
+- Navegação: barra inferior (< 900 px, Android) e barra lateral com o núcleo (≥ 900 px, desktop/Tauri). Núcleo luminoso no painel inicial e na lateral; mostra "offline" quando a sincronização está sem rede.
+- Telas ainda **não criadas** do plano de 16: Automações, Motion, Mapas/Localização, Finanças, Integrações (tela dedicada), Conversas (lista/busca). Serão criadas junto com a lógica real de cada módulo.
+
+### Passo 6: contexto de voz, Motion, Finanças, IA híbrida, Automações (2026-12-08)
+Estados honestos:
+- **Contexto de voz** (`src/voice/context.ts`, `text.ts`): Concluído e testado (`test:voice`, 37). Correções não duplicam ações já executadas; operação pendente é cancelada e reenviada corrigida; "continue" lê o restante; markdown não é lido em voz alta. Reconhecimento/síntese reais em aparelho: aguardando teste real.
+- **Motion** (`src/motion/*`): lógica (filtro de GPS, distância, pausa por trechos, ritmo, recorde, GPX, recuperação de sessão interrompida) **Concluída e testada** (`test:motion`, 32). **GPS em primeiro plano no Android: não iniciado** (a camada nativa deve chamar `MotionTracker.addPoint`). A tela mostra isso explicitamente.
+- **Finanças** (`src/finance/*`): registro, orçamento, resumo mensal, validação CPF/CNPJ/chave Pix e rascunho de Pix: **Concluído e testado** (`test:finance`, 25; `test:engine-local`). **Pix/pagamento real: Bloqueado por dependência externa** (banco/PSP); responde "Essa integração ainda não está conectada." e o chat nunca grava nem finge enviar.
+- **IA híbrida** (`src/ai/*`): regras locais sempre; Ollama só no desktop; online só pelo proxy do servidor (chave nunca no app); plano estrito rejeita ferramenta desconhecida; limite de 30 pedidos/min. **Concluído e testado** (`test:ai`, 24). IA local no Android: apenas avaliada, ver `docs/VIABILIDADE.md`.
+- **Automações** (`src/automations/engine.ts`): horários e eventos, condições, limites (5 ações, 6 execuções/hora, 50 automações), recuperação de atraso até 6 h, sem laço entre automações, ações passam pelo Action Engine (permissão, confirmação, histórico). **Concluído e testado** (`test:automations`, 27). Roda só com o app aberto (limite do Android; sem serviço em segundo plano).
+- **Telas** (em Mais): Finanças, Motion, Automações, Locais. **Implementadas, aguardando build e conferência visual real** (tipagem só verificada com stubs). Locais: distância em linha reta apenas; rotas/busca de endereço exigem provedor de mapas (não conectado).
+- Não iniciado: Compras (sem integração real), contatos/calendário/arquivos nativos, build Tauri e fluxo de build Android atualizado, hospedagem do servidor, SMTP.
+
 ## Próxima: Etapa 3 (Android nativo: contatos, arquivos, apps, notificações). Ver `AUDITORIA.md` §5.

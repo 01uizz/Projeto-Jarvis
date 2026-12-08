@@ -1,33 +1,55 @@
 "use client";
 
-import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULT_ACCENT, DEFAULT_MODE } from "@/config/theme";
 import { friendlyError } from "@/lib/errors";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import type { DataClient } from "@/data/client";
+import { openAppData, closeAppData } from "@/data/runtime";
+import type { AppData } from "@/data/runtime";
+import { AuthError, changePassword as apiChangePassword, getDeviceId, loadSession, login, logout, register, saveSession } from "@/auth/authClient";
+import type { AppUser, StoredSession } from "@/auth/authClient";
 import type { AccentColor, ThemeMode } from "@/types";
 import { ToastProvider } from "@/components/ui";
 
 /* ---------------- Auth ---------------- */
+export interface SyncStatus {
+  state: "idle" | "syncing" | "offline" | "error";
+  pending: number;
+  lastSyncAt: string | null;
+  error?: string;
+}
 interface AuthState {
-  supabase: SupabaseClient | null;
-  user: User | null;
+  /** Cliente de dados LOCAL (SQLite). Nulo enquanto o banco abre ou sem login. */
+  db: DataClient | null;
+  user: AppUser | null;
   loading: boolean;
-  configured: boolean;
-  /** True quando a sessão atual veio de um link de recuperação de senha. */
+  /** Erro ao abrir o banco local (mostrado na tela inicial). */
+  dbError: string | null;
+  syncStatus: SyncStatus;
+  signIn: (identifier: string, password: string) => Promise<void>;
+  signUp: (input: { username: string; email?: string; password: string; display_name?: string }) => Promise<void>;
+  signOut: () => Promise<void>;
+  changePassword: (current: string, next: string) => Promise<void>;
+  syncNow: () => Promise<void>;
+  /** Mantidos por compatibilidade com as telas; a recuperação por link de e-mail não existe mais. */
   recovery: boolean;
   clearRecovery: () => void;
-  signOut: () => Promise<void>;
 }
+const IDLE_SYNC: SyncStatus = { state: "idle", pending: 0, lastSyncAt: null };
 const AuthContext = createContext<AuthState>({
-  supabase: null,
+  db: null,
   user: null,
   loading: true,
-  configured: false,
+  dbError: null,
+  syncStatus: IDLE_SYNC,
+  signIn: async () => {},
+  signUp: async () => {},
+  signOut: async () => {},
+  changePassword: async () => {},
+  syncNow: async () => {},
   recovery: false,
   clearRecovery: () => {},
-  signOut: async () => {},
 });
 export const useAuth = () => useContext(AuthContext);
 
@@ -41,7 +63,7 @@ interface ThemeState {
 const ThemeContext = createContext<ThemeState>({ accent: DEFAULT_ACCENT, mode: DEFAULT_MODE, setAccent: async () => {}, setMode: async () => {} });
 export const useTheme = () => useContext(ThemeContext);
 
-const ACCENTS: AccentColor[] = ["red", "blue", "pink", "orange", "yellow"];
+const ACCENTS: AccentColor[] = ["cyan", "red", "blue", "pink", "orange", "yellow"];
 const MODES: ThemeMode[] = ["dark", "light", "system"];
 const CACHE_KEY = "jarvis-theme";
 
@@ -51,41 +73,33 @@ function applyTheme(accent: AccentColor, mode: ThemeMode) {
   root.dataset.theme = resolved;
   root.dataset.accent = accent;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", resolved === "light" ? "#f6f6f7" : "#0b0b0c");
+  if (meta) meta.setAttribute("content", resolved === "light" ? "#f2f7fb" : "#080D16");
 }
 
-/** Cria o perfil no primeiro login, usando username/display_name informados no cadastro. */
-async function ensureProfile(supabase: SupabaseClient, user: User): Promise<void> {
-  const { data, error } = await supabase.from("profiles").select("id").eq("id", user.id).maybeSingle();
+/** Garante o perfil local (id = id da conta). Em outro aparelho o perfil chega pela sincronização. */
+async function ensureProfile(db: DataClient, user: AppUser): Promise<void> {
+  const { data, error } = await db.from("profiles").select("id").eq("id", user.id).maybeSingle();
   if (error) {
     console.error("[JARVIS] profiles (select)", error);
     return;
   }
   if (data) return;
-  const meta = (user.user_metadata ?? {}) as { username?: string; display_name?: string };
-  const row = { id: user.id, username: meta.username ?? null, display_name: meta.display_name ?? null, onboarding_completed: false };
-  const first = await supabase.from("profiles").insert(row);
-  if (first.error) {
-    // 23505 = username já em uso por outra conta: cria o perfil sem username para o usuário escolher outro depois.
-    if (first.error.code === "23505") {
-      const retry = await supabase.from("profiles").insert({ ...row, username: null });
-      if (retry.error) console.error("[JARVIS] profiles (insert retry)", retry.error);
-    } else {
-      console.error("[JARVIS] profiles (insert)", first.error);
-    }
-  }
+  const { error: e2 } = await db.from("profiles").insert({ id: user.id, user_id: user.id, username: user.username, display_name: user.display_name, onboarding_completed: false });
+  if (e2) console.error("[JARVIS] profiles (insert)", e2);
 }
 
 export function Providers({ children }: { children: ReactNode }) {
-  const configured = isSupabaseConfigured();
-  const supabase = useMemo(() => (configured ? getSupabase() : null), [configured]);
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(configured);
-  const [recovery, setRecovery] = useState(false);
+  const [session, setSession] = useState<StoredSession | null>(null);
+  const [data, setData] = useState<AppData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(IDLE_SYNC);
+  const db = data?.client ?? null;
+  const user = session?.user ?? null;
   const [accent, setAccentState] = useState<AccentColor>(DEFAULT_ACCENT);
   const [mode, setModeState] = useState<ThemeMode>(DEFAULT_MODE);
 
-  // Tema salvo localmente: evita "piscar" antes de carregar do Supabase (cache visual, não é o banco principal).
+  // Tema salvo localmente: evita "piscar" antes de carregar do banco local (cache visual, não é o banco principal).
   useEffect(() => {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null") as { accent?: AccentColor; mode?: ThemeMode } | null;
@@ -116,59 +130,120 @@ export function Providers({ children }: { children: ReactNode }) {
     navigator.serviceWorker.register("/sw.js").catch((e) => console.error("[JARVIS] service worker", e));
   }, []);
 
-  // Sessão
+  // Sessão guardada neste aparelho: abre o banco local do usuário (funciona offline).
   useEffect(() => {
-    if (!supabase) return;
+    const saved = loadSession();
+    if (!saved) {
+      setLoading(false);
+      return;
+    }
+    setSession(saved);
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      setData(null);
+      return;
+    }
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      setUser(data.session?.user ?? null);
-      setLoading(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY") setRecovery(true);
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
+    setLoading(true);
+    openAppData(session.user.id, getDeviceId())
+      .then((d) => {
+        if (!active) return;
+        setData(d);
+        setDbError(null);
+      })
+      .catch((e) => {
+        console.error("[JARVIS] banco local", e);
+        if (active) setDbError(e instanceof Error ? e.message : "Não foi possível abrir o banco de dados local.");
+      })
+      .finally(() => active && setLoading(false));
     return () => {
       active = false;
-      sub.subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Perfil e preferências de tema vindos do Supabase
+  const syncNow = useCallback(async () => {
+    if (!data) return;
+    setSyncStatus((s) => ({ ...s, state: "syncing" }));
+    const r = await data.sync.sync();
+    const pending = await data.sync.pending();
+    if (r.error && /desconectado|revog/i.test(r.error)) {
+      saveSession(null);
+      setSession(null);
+      return;
+    }
+    setSyncStatus({ state: r.offline ? "offline" : r.error ? "error" : "idle", pending, lastSyncAt: r.error ? null : new Date().toISOString(), error: r.error });
+  }, [data]);
+
+  // Sincronização: ao abrir, a cada 30 s, ao voltar a internet e ao voltar para o app.
   useEffect(() => {
-    if (!supabase || !user) return;
+    if (!data) return;
+    void syncNow();
+    const t = setInterval(() => void syncNow(), 30_000);
+    const on = () => void syncNow();
+    window.addEventListener("online", on);
+    document.addEventListener("visibilitychange", on);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", on);
+      document.removeEventListener("visibilitychange", on);
+    };
+  }, [data, syncNow]);
+
+  const begin = useCallback(async (s: StoredSession) => {
+    saveSession(s);
+    setSession(s);
+  }, []);
+  const signIn = useCallback(async (identifier: string, password: string) => begin(await login(identifier, password)), [begin]);
+  const signUp = useCallback(async (input: { username: string; email?: string; password: string; display_name?: string }) => begin(await register(input)), [begin]);
+  const signOut = useCallback(async () => {
+    const s = loadSession();
+    if (s) await logout(s);
+    saveSession(null);
+    await closeAppData();
+    setData(null);
+    setSession(null);
+  }, []);
+  const changePassword = useCallback(async (current: string, next: string) => {
+    const s = loadSession();
+    if (!s) throw new AuthError("Entre novamente.", "no_session");
+    await apiChangePassword(s, current, next);
+  }, []);
+
+  // Preferências de tema e perfil vindos do banco local
+  useEffect(() => {
+    if (!db || !user) return;
     let active = true;
     (async () => {
-      const { data, error } = await supabase.from("theme_preferences").select("accent_color, theme_mode").eq("user_id", user.id).maybeSingle();
+      const { data: t, error } = await db.from("theme_preferences").select("accent_color, theme_mode").eq("user_id", user.id).maybeSingle();
       if (error) {
         console.error("[JARVIS] theme_preferences", error);
         return;
       }
-      if (!active || !data) return;
-      const a = ACCENTS.includes(data.accent_color as AccentColor) ? (data.accent_color as AccentColor) : DEFAULT_ACCENT;
-      const m = MODES.includes(data.theme_mode as ThemeMode) ? (data.theme_mode as ThemeMode) : DEFAULT_MODE;
+      if (!active || !t) return;
+      const a = ACCENTS.includes(t.accent_color as AccentColor) ? (t.accent_color as AccentColor) : DEFAULT_ACCENT;
+      const m = MODES.includes(t.theme_mode as ThemeMode) ? (t.theme_mode as ThemeMode) : DEFAULT_MODE;
       setAccentState(a);
       setModeState(m);
       localStorage.setItem(CACHE_KEY, JSON.stringify({ accent: a, mode: m }));
     })();
-    void ensureProfile(supabase, user);
+    void ensureProfile(db, user);
     return () => {
       active = false;
     };
-  }, [supabase, user]);
+  }, [db, user]);
 
   const persist = useCallback(
     async (a: AccentColor, m: ThemeMode) => {
       localStorage.setItem(CACHE_KEY, JSON.stringify({ accent: a, mode: m }));
-      if (!supabase || !user) return;
-      const { error } = await supabase
+      if (!db || !user) return;
+      const { error } = await db
         .from("theme_preferences")
         .upsert({ user_id: user.id, accent_color: a, theme_mode: m, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
       if (error) friendlyError(error);
     },
-    [supabase, user],
+    [db, user],
   );
 
   const setAccent = useCallback(
@@ -186,14 +261,11 @@ export function Providers({ children }: { children: ReactNode }) {
     [persist, accent],
   );
 
-  const signOut = useCallback(async () => {
-    if (supabase) await supabase.auth.signOut();
-  }, [supabase]);
-  const clearRecovery = useCallback(() => setRecovery(false), []);
+  const clearRecovery = useCallback(() => {}, []);
 
   const auth = useMemo(
-    () => ({ supabase, user, loading, configured, recovery, clearRecovery, signOut }),
-    [supabase, user, loading, configured, recovery, clearRecovery, signOut],
+    () => ({ db, user, loading, dbError, syncStatus, signIn, signUp, signOut, changePassword, syncNow, recovery: false, clearRecovery }),
+    [db, user, loading, dbError, syncStatus, signIn, signUp, signOut, changePassword, syncNow, clearRecovery],
   );
   const theme = useMemo(() => ({ accent, mode, setAccent, setMode }), [accent, mode, setAccent, setMode]);
 

@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { AutonomyLevel } from "@/types";
 import type { ToolDefinition } from "@/features/agent/types";
 import { getAutonomy, getPermissions } from "@/services/permissions";
@@ -41,17 +41,17 @@ export function evaluatePolicy({ tool, autonomy, permissionGranted, planConfirm 
 }
 
 /**
- * Permission Manager: lê autonomia e permissões reais do usuário (Supabase, com RLS) e aplica a política.
+ * Permission Manager: lê autonomia e permissões reais do usuário (banco local do usuário) e aplica a política.
  * Só LÊ. Nenhuma ferramenta recebe setPermission/setAutonomy: o JARVIS não concede permissão a si mesmo.
  */
 export class PermissionManager {
   constructor(
-    private supabase: SupabaseClient,
+    private db: DataClient,
     private userId: string,
   ) {}
 
   async decide(tool: ToolDefinition, planConfirm?: boolean): Promise<PolicyDecision> {
-    const [autonomy, perms] = await Promise.all([getAutonomy(this.supabase, this.userId), getPermissions(this.supabase, this.userId)]);
+    const [autonomy, perms] = await Promise.all([getAutonomy(this.db, this.userId), getPermissions(this.db, this.userId)]);
     return evaluatePolicy({ tool, autonomy, permissionGranted: perms[tool.permission] ?? false, planConfirm });
   }
 

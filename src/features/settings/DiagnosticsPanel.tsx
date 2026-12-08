@@ -10,19 +10,19 @@ const TONE = { ok: "success", warn: "accent", fail: "danger" } as const;
 const LABEL = { ok: "OK", warn: "Aviso", fail: "Falha" } as const;
 
 export function DiagnosticsPanel() {
-  const { supabase, user } = useAuth();
+  const { db, user } = useAuth();
   const toast = useToast();
   const [results, setResults] = useState<DiagResult[]>([]);
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
 
   const run = async () => {
-    if (!supabase || !user) return;
+    if (!db || !user) return;
     setRunning(true);
     setFinished(false);
     setResults([]);
     try {
-      await runDiagnostics(supabase, user, (r) => setResults((prev) => [...prev.filter((x) => x.id !== r.id), r]));
+      await runDiagnostics(db, user, (r) => setResults((prev) => [...prev.filter((x) => x.id !== r.id), r]));
     } catch (e) {
       console.error("[JARVIS] diagnóstico", e);
       setResults((prev) => [...prev, { id: "crash", group: "Diagnóstico", name: "Erro inesperado", status: "fail", detail: e instanceof Error ? e.message : String(e) }]);
@@ -48,8 +48,8 @@ export function DiagnosticsPanel() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        Testa de verdade, neste aparelho, a conexão com o seu Supabase: chave, login, cada tabela e coluna, gravação (criar, ler, editar, excluir) em cada módulo e o isolamento entre usuários (RLS).
-        Os registros de teste são apagados em seguida, exceto uma linha de auditoria.
+        Testa de verdade, neste aparelho: banco local (migrações, integridade, tabelas), gravação (criar, ler, editar, excluir), isolamento entre usuários, servidor e fila de sincronização.
+        Os registros de teste são apagados em seguida.
       </p>
       <Button onClick={run} loading={running} className="w-full">
         {finished ? "Executar de novo" : "Executar testes"}
@@ -58,7 +58,7 @@ export function DiagnosticsPanel() {
       {finished ? (
         <Card className={fails ? "border-danger/60" : warns ? "border-accent/60" : "border-success/60"}>
           <p className="font-medium">{fails ? `${fails} falha(s)` : warns ? "Sem falhas, com avisos" : "Tudo certo"}</p>
-          <p className="text-sm text-muted">{fails ? "Veja abaixo o que corrigir. Se precisar de ajuda, copie o relatório e envie." : "Os testes passaram contra o seu Supabase real."}</p>
+          <p className="text-sm text-muted">{fails ? "Veja abaixo o que corrigir. Se precisar de ajuda, copie o relatório e envie." : "Os testes passaram neste aparelho."}</p>
         </Card>
       ) : null}
 

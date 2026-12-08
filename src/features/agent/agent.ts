@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import { ActionError, ActionHistory, ConfirmationManager, PermissionManager, capabilityRegistry, createDefaultRouter, toActionError } from "@/core/engine";
 import type { ConfirmationChannel } from "@/core/engine";
 import type { AuditOrigin } from "@/services/audit";
@@ -27,13 +27,13 @@ export class Agent {
   private history: ActionHistory;
 
   constructor(
-    private supabase: SupabaseClient,
+    private db: DataClient,
     private userId: string,
     private provider: AIProvider = createDefaultRouter(),
   ) {
-    this.permissions = new PermissionManager(supabase, userId);
-    this.confirmations = new ConfirmationManager(supabase, userId);
-    this.history = new ActionHistory(supabase, userId);
+    this.permissions = new PermissionManager(db, userId);
+    this.confirmations = new ConfirmationManager(db, userId);
+    this.history = new ActionHistory(db, userId);
   }
 
   async handle(message: string): Promise<AgentResponse> {
@@ -105,9 +105,29 @@ export class Agent {
     return { text: fallback && err.code === "execution_failed" ? fallback : err.userMessage, actions: [], confirmation: null };
   }
 
+  /**
+   * Executa UMA ferramenta pelo mesmo pipeline do chat (existe? permissão? risco?), para automações.
+   * Automação não pode perguntar nada ao usuário: se a ação exige confirmação, ela só fica pendente (nunca executa sozinha).
+   */
+  async executeTool(toolName: string, params: ToolParams, label: string, origin: AuditOrigin = "automation"): Promise<{ status: "success" | "error" | "denied" | "unavailable" | "pending_confirmation"; message: string }> {
+    const tool = capabilityRegistry.get(toolName);
+    if (!tool) return { status: "unavailable", message: "Essa ação não existe no meu conjunto de ferramentas." };
+    const decision = await this.permissions.decide(tool, undefined);
+    if (decision.kind === "deny") { await this.history.record({ action: label, tool: tool.name, status: "denied", origin, result: decision.message }); return { status: "denied", message: decision.message }; }
+    if (decision.kind === "unavailable") { await this.history.record({ action: label, tool: tool.name, status: "unavailable", origin, result: decision.message }); return { status: "unavailable", message: decision.message }; }
+    if (decision.kind === "confirm") {
+      const summary = tool.describe(params);
+      await this.confirmations.create(tool.name, params, summary);
+      await this.history.record({ action: label, tool: tool.name, status: "pending_confirmation", origin, result: summary });
+      return { status: "pending_confirmation", message: `Aguardando a sua confirmação: ${summary}` };
+    }
+    const r = await this.run(tool, params, label, origin);
+    return { status: (r.actions[0]?.status as "success" | "error") ?? "error", message: r.text };
+  }
+
   private async run(tool: ToolDefinition, params: ToolParams, action: string, origin: AuditOrigin): Promise<AgentResponse> {
     try {
-      const result = await tool.execute(params, { supabase: this.supabase, userId: this.userId, now: new Date() });
+      const result = await tool.execute(params, { db: this.db, userId: this.userId, now: new Date() });
       const status = result.status ?? (result.ok ? "success" : "error");
       await this.history.record({
         action,

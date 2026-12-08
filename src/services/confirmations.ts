@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataClient } from "@/data/client";
 import type { ToolParams } from "@/features/agent/types";
 
 export interface StoredConfirmation {
@@ -10,13 +10,13 @@ export interface StoredConfirmation {
 }
 
 export async function createConfirmation(
-  supabase: SupabaseClient,
+  db: DataClient,
   userId: string,
   tool: string,
   params: ToolParams,
   summary: string,
 ): Promise<StoredConfirmation> {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("action_confirmations")
     .insert({ user_id: userId, tool, params, summary, status: "pending" })
     .select("id, tool, params, summary, status")
@@ -25,8 +25,8 @@ export async function createConfirmation(
   return data as StoredConfirmation;
 }
 
-export async function getConfirmation(supabase: SupabaseClient, userId: string, id: string): Promise<StoredConfirmation | null> {
-  const { data, error } = await supabase
+export async function getConfirmation(db: DataClient, userId: string, id: string): Promise<StoredConfirmation | null> {
+  const { data, error } = await db
     .from("action_confirmations")
     .select("id, tool, params, summary, status")
     .eq("id", id)
@@ -37,12 +37,12 @@ export async function getConfirmation(supabase: SupabaseClient, userId: string, 
 }
 
 export async function resolveConfirmation(
-  supabase: SupabaseClient,
+  db: DataClient,
   userId: string,
   id: string,
   status: "confirmed" | "cancelled",
 ): Promise<void> {
-  const { error } = await supabase
+  const { error } = await db
     .from("action_confirmations")
     .update({ status, resolved_at: new Date().toISOString() })
     .eq("id", id)

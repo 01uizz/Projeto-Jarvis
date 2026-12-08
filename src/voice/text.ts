@@ -22,12 +22,8 @@ export function stripWakeWord(text: string, wake: string): { heard: boolean; res
   return { heard: false, rest: t };
 }
 
-/**
- * Transforma a resposta escrita numa fala curta: sem emojis, símbolos de lista nem URLs; só as primeiras frases.
- * Respostas longas não são lidas inteiras (a tela mostra o texto completo).
- */
-export function toSpeech(text: string, maxChars = 280): string {
-  let t = text
+function cleanForSpeech(text: string): string {
+  return text
     .replace(/https?:\/\/\S+/g, "")
     .replace(/[\p{Extended_Pictographic}️]/gu, "")
     .replace(/^\s*[•\-*]\s*/gm, "")
@@ -38,6 +34,14 @@ export function toSpeech(text: string, maxChars = 280): string {
     .replace(/\s*\.\s*\./g, ".")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Transforma a resposta escrita numa fala curta: sem emojis, símbolos de lista nem URLs; só as primeiras frases.
+ * Respostas longas não são lidas inteiras (a tela mostra o texto completo).
+ */
+export function toSpeech(text: string, maxChars = 280): string {
+  let t = cleanForSpeech(text);
   if (t.length <= maxChars) return t;
   const cut = t.slice(0, maxChars);
   const lastStop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
@@ -70,4 +74,19 @@ export function parseVoiceCommand(text: string, wake = "jarvis"): VoiceCommand {
   if (/^(cancelar|cancela|cancele) (essa |esta |a )?(operacao|acao)$/.test(t) || t === "cancelar") return { kind: "cancel" };
   if (/^(encerrar|encerre|tchau|ate logo|fim da conversa|pode encerrar|encerrar conversa)$/.test(t)) return { kind: "end" };
   return { kind: "none" };
+}
+
+/** Divide a resposta em trechos falados (até `maxChars`, cortando em fim de frase). Permite "Continue" ler o resto. */
+export function speechChunks(text: string, maxChars = 280): string[] {
+  let rest = cleanForSpeech(text);
+  const out: string[] = [];
+  while (rest.length > maxChars) {
+    const cut = rest.slice(0, maxChars);
+    const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+    const at = stop > 60 ? stop + 1 : cut.lastIndexOf(" ") > 60 ? cut.lastIndexOf(" ") : maxChars;
+    out.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
 }
