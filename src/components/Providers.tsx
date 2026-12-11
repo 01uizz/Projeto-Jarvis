@@ -165,6 +165,10 @@ export function Providers({ children }: { children: ReactNode }) {
 
   const syncNow = useCallback(async () => {
     if (!data) return;
+    if (loadSession()?.local) {
+      setSyncStatus({ state: "idle", pending: 0, lastSyncAt: null });
+      return;
+    }
     setSyncStatus((s) => ({ ...s, state: "syncing" }));
     const r = await data.sync.sync();
     const pending = await data.sync.pending();

@@ -108,7 +108,7 @@ export async function runDiagnostics(db: DataClient, user: AppUser, emit: Emit):
   const G4 = "Servidor e sincronização";
   const url = getServerUrl();
   if (!url) {
-    fail("server-url", G4, "Endereço do servidor", "Nenhum servidor configurado. O app funciona offline, mas não sincroniza.");
+    warn("server-url", G4, "Endereço do servidor", "Sem servidor: o app usa conta local, só neste aparelho, sem sincronização. Configure um servidor em Mais → Segurança → Avançado.");
     return;
   }
   ok("server-url", G4, "Endereço do servidor", url);

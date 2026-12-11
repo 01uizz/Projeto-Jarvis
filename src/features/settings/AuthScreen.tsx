@@ -75,8 +75,9 @@ export function AuthScreen() {
     setBusy(true);
     setMessage(null);
     try {
-      if (!isValidServerUrl(server)) {
-        setMessage({ text: "Informe o endereço do servidor JARVIS (https://...).", error: true });
+      // Servidor é opcional (Avançado). Em branco = conta local, só neste aparelho.
+      if (server.trim() && !isValidServerUrl(server)) {
+        setMessage({ text: "O endereço do servidor em Avançado não é válido (use https://...). Deixe em branco para usar sem servidor.", error: true });
         return;
       }
       setServerUrl(server);
@@ -120,7 +121,6 @@ export function AuthScreen() {
         <Card>
           <form onSubmit={submit} className="space-y-4" noValidate={mode === "signup"}>
             <h2 className="font-medium">{title}</h2>
-            <Input label="Servidor JARVIS" type="url" autoCapitalize="none" inputMode="url" required value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://jarvis.seudominio.com" />
             {mode === "login" ? (
               <Input label="Usuário ou e-mail" autoComplete="username" autoCapitalize="none" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
             ) : null}
@@ -166,6 +166,13 @@ export function AuthScreen() {
             <Button type="submit" className="w-full" loading={busy}>
               {title}
             </Button>
+            <details className="text-sm">
+              <summary className="min-h-9 cursor-pointer text-muted">Avançado</summary>
+              <div className="space-y-2 pt-2">
+                <Input label="Servidor JARVIS (opcional)" type="url" autoCapitalize="none" inputMode="url" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://jarvis.seudominio.com" />
+                <p className="text-xs text-muted">Em branco, a conta fica só neste aparelho e não sincroniza. Com um servidor, as contas e a sincronização entre aparelhos passam por ele.</p>
+              </div>
+            </details>
           </form>
         </Card>
         <div className="flex flex-col items-center gap-1 text-sm text-muted">
@@ -178,7 +185,7 @@ export function AuthScreen() {
               <button className="min-h-9 underline" onClick={() => switchMode("signup")}>
                 Criar uma conta
               </button>
-              <p className="max-w-xs text-center text-xs">Recuperação de senha por e-mail ainda não está disponível. Dentro do app, em Segurança, você troca a senha estando conectado.</p>
+              <p className="max-w-xs text-center text-xs">Sem servidor, a conta fica só neste aparelho. Não há recuperação de senha: anote a sua. Dentro do app, em Segurança, você troca a senha estando conectado.</p>
             </>
           )}
         </div>

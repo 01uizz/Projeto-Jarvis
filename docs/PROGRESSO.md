@@ -91,4 +91,10 @@ Estados honestos:
 ### Passo 7: arquivos para hospedar o servidor (2026-12-11)
 Estado: **Implementado, aguardando decisão de hospedagem.** `Dockerfile`, `.dockerignore`, `fly.toml` (modelo), `npm run server` e `docs/SERVIDOR.md`. Testado: o servidor sobe por `tsx` e responde `/health`. **Não testado:** `docker build` (sem Docker aqui) e qualquer hospedagem real. Nada foi criado nem cobrado.
 
+### Passo 8: login sem servidor (2026-12-11)
+Estado: **Concluído e testado em lógica** (`test:localauth` 12, `test:flow` 6: criar conta → sair → entrar → criar tarefa pelo chat, no SQLite). **Aguardando teste real no navegador/celular.**
+- Problema: criar conta e entrar exigiam um servidor, que ainda não existe, e a tela de login pedia o endereço dele.
+- Agora: sem servidor, o app cria **conta local** (só neste aparelho; senha guardada só como hash PBKDF2-SHA256 150 mil iterações com sal). O servidor virou opção em "Avançado" na tela de login. Sem servidor não há sincronização nem recuperação de senha; quem perder a senha perde a conta local.
+- Limite conhecido: o banco SQLite WASM do navegador continua sem teste em navegador real.
+
 ## Próxima: Etapa 3 (Android nativo: contatos, arquivos, apps, notificações). Ver `AUDITORIA.md` §5.

@@ -1,7 +1,8 @@
 import { getServerUrl } from "./serverConfig";
+import { localChangePassword, localLogin, localRegister, localUsernameAvailable, LocalAuthError } from "./localAuth";
 
 export interface AppUser { id: string; username: string; email: string | null; display_name: string | null }
-export interface StoredSession { user: AppUser; access: string; refresh: string; sessionId: string; deviceId: string }
+export interface StoredSession { user: AppUser; access: string; refresh: string; sessionId: string; deviceId: string; /** Conta só deste aparelho (sem servidor): não sincroniza. */ local?: boolean }
 
 export class AuthError extends Error {
   constructor(message: string, readonly code: string, readonly offline = false) {
@@ -63,21 +64,38 @@ interface AuthResponse { user: AppUser; access_token: string; refresh_token: str
 const toSession = (r: AuthResponse): StoredSession => ({ user: r.user, access: r.access_token, refresh: r.refresh_token, sessionId: r.session_id, deviceId: getDeviceId() });
 const device = () => ({ id: getDeviceId(), name: `JARVIS ${platformName()}`, platform: platformName() });
 
+const localSession = (user: AppUser): StoredSession => ({ user, access: "", refresh: "", sessionId: "local", deviceId: getDeviceId(), local: true });
+const wrapLocal = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof LocalAuthError) throw new AuthError(e.message, e.code);
+    throw e;
+  }
+};
+
+/** Sem servidor configurado, o app funciona com conta local (só neste aparelho). */
+export const hasServer = (): boolean => Boolean(getServerUrl());
+
 export async function register(input: { username: string; email?: string; password: string; display_name?: string }): Promise<StoredSession> {
+  if (!hasServer()) return localSession(await wrapLocal(() => localRegister(input)));
   return toSession(await post<AuthResponse>("/auth/register", { ...input, device: device() }));
 }
 export async function login(identifier: string, password: string): Promise<StoredSession> {
+  if (!hasServer()) return localSession(await wrapLocal(() => localLogin(identifier, password)));
   return toSession(await post<AuthResponse>("/auth/login", { identifier, password, device: device() }));
 }
 export async function logout(s: StoredSession): Promise<void> {
+  if (s.local) return;
   try { await post("/auth/logout", {}, s.access); } catch { /* sem rede: a sessão local é apagada mesmo assim */ }
 }
 export async function changePassword(s: StoredSession, current: string, next: string): Promise<void> {
+  if (s.local) return wrapLocal(() => localChangePassword(s.user.id, current, next));
   await post("/auth/password", { current_password: current, new_password: next }, s.access);
 }
 export async function usernameAvailable(u: string): Promise<boolean | null> {
   const base = getServerUrl();
-  if (!base) return null;
+  if (!base) return localUsernameAvailable(u);
   try {
     const r = await fetch(`${base}/auth/username-available?u=${encodeURIComponent(u)}`);
     return ((await r.json()) as { available: boolean }).available;

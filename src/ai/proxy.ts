@@ -9,7 +9,7 @@ export class ProxyClient implements LlmClient {
 
   async available(): Promise<boolean> {
     const base = getServerUrl();
-    if (!base || !loadSession()) return false;
+    if (!base || !loadSession()?.access) return false;
     try {
       const r = await this.fetchFn(`${base}/ai/status`, { headers: { authorization: `Bearer ${loadSession()!.access}` }, signal: AbortSignal.timeout(3000) });
       return r.ok && ((await r.json()) as { configured?: boolean }).configured === true;
