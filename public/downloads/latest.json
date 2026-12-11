@@ -1,0 +1,9 @@
+{
+  "versionName": "0.1.4",
+  "versionCode": 4,
+  "sha256": "97422880b12339559ea06d162de646375f4b0fbcf0dbcf0b3be4f0649e5012f4",
+  "sizeBytes": 24239996,
+  "signing": "chave temporária (NÃO use em produção)",
+  "appUrl": "https://projeto-jarvis-kappa.vercel.app/app",
+  "builtAt": "2026-12-11T22:40:52.680Z"
+}
