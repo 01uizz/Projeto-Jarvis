@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "server": "tsx --tsconfig tsconfig.json server/main.ts",
     "typecheck": "tsc --noEmit",
     "android:config": "node scripts/android/make-config.mjs",
     "android:patch": "node scripts/android/patch-android.mjs",

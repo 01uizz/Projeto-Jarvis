@@ -88,4 +88,7 @@ Estados honestos:
 - **Telas** (em Mais): Finanças, Motion, Automações, Locais. **Implementadas, aguardando build e conferência visual real** (tipagem só verificada com stubs). Locais: distância em linha reta apenas; rotas/busca de endereço exigem provedor de mapas (não conectado).
 - Não iniciado: Compras (sem integração real), contatos/calendário/arquivos nativos, build Tauri e fluxo de build Android atualizado, hospedagem do servidor, SMTP.
 
+### Passo 7: arquivos para hospedar o servidor (2026-12-11)
+Estado: **Implementado, aguardando decisão de hospedagem.** `Dockerfile`, `.dockerignore`, `fly.toml` (modelo), `npm run server` e `docs/SERVIDOR.md`. Testado: o servidor sobe por `tsx` e responde `/health`. **Não testado:** `docker build` (sem Docker aqui) e qualquer hospedagem real. Nada foi criado nem cobrado.
+
 ## Próxima: Etapa 3 (Android nativo: contatos, arquivos, apps, notificações). Ver `AUDITORIA.md` §5.
