@@ -4,8 +4,8 @@ import type { Database, Row, SqlParams } from "../../src/data/types";
 /** Adaptador de `Database` sobre o SQLite embutido do Node (servidor e testes). Não entra no pacote do app. */
 export function openNodeDatabase(path = ":memory:"): Database {
   const raw = new DatabaseSync(path);
+  let chain: Promise<void> = Promise.resolve();
   raw.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
-  let depth = 0;
   const bind = (p?: SqlParams) => (p ?? []) as Array<string | number | null>;
   const db: Database = {
     async exec(sql) {
@@ -22,19 +22,20 @@ export function openNodeDatabase(path = ":memory:"): Database {
       return (raw.prepare(sql).get(...bind(params)) as T | undefined) ?? null;
     },
     async transaction<T>(fn: () => Promise<T>) {
-      const name = `sp${depth}`;
-      raw.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${name}`);
-      depth++;
-      try {
-        const out = await fn();
-        depth--;
-        raw.exec(depth === 0 ? "COMMIT" : `RELEASE ${name}`);
-        return out;
-      } catch (e) {
-        depth--;
-        raw.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${name}; RELEASE ${name}`);
-        throw e;
-      }
+      // Uma transação por vez (a conexão é única). Chamadas concorrentes esperam a sua vez; não há transação aninhada.
+      const run = chain.then(async () => {
+        raw.exec("BEGIN IMMEDIATE");
+        try {
+          const out = await fn();
+          raw.exec("COMMIT");
+          return out;
+        } catch (e) {
+          try { raw.exec("ROLLBACK"); } catch { /* já desfeito */ }
+          throw e;
+        }
+      });
+      chain = run.then(() => undefined, () => undefined);
+      return run;
     },
     async close() {
       raw.close();

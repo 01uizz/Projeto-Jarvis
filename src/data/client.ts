@@ -169,7 +169,7 @@ class QueryBuilder implements PromiseLike<DataResult> {
             this.checkOwner(item);
             const { id, user_id: _u, ...rest } = item as Record<string, unknown>;
             void _u;
-            made.push(await this.repo().insert(rest, { id: id as string | undefined }));
+            made.push(await this.repo().asNested().insert(rest, { id: id as string | undefined }));
           }
         });
         return this.returning ? this.shape(this.project(made)) : { data: null, error: null };
@@ -182,7 +182,7 @@ class QueryBuilder implements PromiseLike<DataResult> {
           for (const t of targets) {
             const { user_id: _u, id: _i, ...patch } = this.payload as Record<string, unknown>;
             void _u; void _i;
-            out.push(await this.repo().update(t.id, patch));
+            out.push(await this.repo().asNested().update(t.id, patch));
           }
         });
         return this.returning ? this.shape(this.project(out)) : { data: null, error: null };
@@ -190,7 +190,7 @@ class QueryBuilder implements PromiseLike<DataResult> {
       if (this.mode === "delete") {
         const targets = await this.selectRows();
         await this.db.transaction(async () => {
-          for (const t of targets) await this.repo().softDelete(t.id);
+          for (const t of targets) await this.repo().asNested().softDelete(t.id);
         });
         return this.returning ? this.shape(this.project(targets)) : { data: null, error: null };
       }
@@ -214,7 +214,7 @@ class QueryBuilder implements PromiseLike<DataResult> {
         for (const k of keys) delete data[k];
         row = await this.db.transaction(async () => {
           const found = (await this.repo().list({ where: match, limit: 1 }))[0];
-          return found ? this.repo().update(found.id, data) : this.repo().insert({ ...match, ...data }, { id: id as string | undefined });
+          return found ? this.repo().asNested().update(found.id, data) : this.repo().asNested().insert({ ...match, ...data }, { id: id as string | undefined });
         });
       }
       return this.returning ? this.shape(this.project([row])) : { data: null, error: null };

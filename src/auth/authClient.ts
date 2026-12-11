@@ -7,6 +7,7 @@ export interface StoredSession { user: AppUser; access: string; refresh: string;
 export class AuthError extends Error {
   constructor(message: string, readonly code: string, readonly offline = false) {
     super(message);
+    this.name = "AuthError";
   }
 }
 

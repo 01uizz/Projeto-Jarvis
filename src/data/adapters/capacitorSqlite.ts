@@ -31,7 +31,7 @@ export async function openCapacitorDatabase(name = "jarvis"): Promise<Database> 
   await conn.open();
   await conn.execute("PRAGMA foreign_keys = OFF;", false).catch(() => undefined);
 
-  let depth = 0;
+  let chain: Promise<void> = Promise.resolve();
   const params = (p?: SqlParams) => (p ?? []) as unknown[];
   const db: Database = {
     async exec(sql) {
@@ -48,22 +48,20 @@ export async function openCapacitorDatabase(name = "jarvis"): Promise<Database> 
       return (((await conn.query(sql, params(p))).values ?? [])[0] as T | undefined) ?? null;
     },
     async transaction<T>(fn: () => Promise<T>) {
-      const sp = `sp${depth}`;
-      if (depth === 0) await conn.beginTransaction();
-      else await conn.execute(`SAVEPOINT ${sp};`, false);
-      depth++;
-      try {
-        const out = await fn();
-        depth--;
-        if (depth === 0) await conn.commitTransaction();
-        else await conn.execute(`RELEASE ${sp};`, false);
-        return out;
-      } catch (e) {
-        depth--;
-        if (depth === 0) await conn.rollbackTransaction().catch(() => undefined);
-        else await conn.execute(`ROLLBACK TO ${sp}; RELEASE ${sp};`, false).catch(() => undefined);
-        throw e;
-      }
+      // Uma transação por vez (conexão única). Chamadas concorrentes esperam a sua vez; não há transação aninhada.
+      const run = chain.then(async () => {
+        await conn.beginTransaction();
+        try {
+          const out = await fn();
+          await conn.commitTransaction();
+          return out;
+        } catch (e) {
+          await conn.rollbackTransaction().catch(() => undefined);
+          throw e;
+        }
+      });
+      chain = run.then(() => undefined, () => undefined);
+      return run;
     },
     async close() {
       await conn.close();

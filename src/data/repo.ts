@@ -65,6 +65,15 @@ export function rowFromDb(spec: TableSpec, raw: Row): Rec {
  */
 export class Repo {
   readonly spec: TableSpec;
+  private nested = false;
+  /** Use quando quem chama já abriu a transação (evita transação aninhada). */
+  asNested(): this {
+    this.nested = true;
+    return this;
+  }
+  private tx<T>(fn: () => Promise<T>): Promise<T> {
+    return this.nested ? fn() : this.db.transaction(fn);
+  }
   constructor(private db: Database, readonly table: string, private ctx: RepoContext) {
     const spec = SYNC_TABLES[table];
     if (!spec) throw new Error(`Tabela desconhecida: ${table}`);
@@ -117,7 +126,7 @@ export class Repo {
 
   async insert(data: Record<string, unknown>, opts: { id?: string } = {}): Promise<Rec> {
     this.assertWritable();
-    return this.db.transaction(async () => {
+    return this.tx(async () => {
       const ts = this.now();
       const id = opts.id ?? this.uuid();
       const cols = ["id", "user_id", "created_at", "updated_at", "rev", "origin_device_id"];
@@ -139,7 +148,7 @@ export class Repo {
   async update(id: string, patch: Record<string, unknown>): Promise<Rec> {
     this.assertWritable();
     if (this.spec.appendOnly && this.table !== "messages") throw new RepoError(`${this.table} é histórico: só aceita novos registros.`, "readonly");
-    return this.db.transaction(async () => {
+    return this.tx(async () => {
       const cur = await this.get(id);
       if (!cur) throw new RepoError(`Registro não encontrado em ${this.table}.`, "not_found");
       const sets: string[] = ["updated_at = ?", "rev = rev + 1", "origin_device_id = ?"];
@@ -162,7 +171,7 @@ export class Repo {
   async softDelete(id: string): Promise<void> {
     this.assertWritable();
     if (this.spec.appendOnly) throw new RepoError(`${this.table} é histórico e não pode ser apagado.`, "readonly");
-    await this.db.transaction(async () => {
+    await this.tx(async () => {
       const cur = await this.get(id);
       if (!cur) throw new RepoError(`Registro não encontrado em ${this.table}.`, "not_found");
       const ts = this.now();

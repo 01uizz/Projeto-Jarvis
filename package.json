@@ -22,6 +22,7 @@
     "test:automations": "tsx --tsconfig tsconfig.json tests/automations.test.ts",
     "test:localauth": "tsx --tsconfig tsconfig.json tests/localauth.test.ts",
     "test:flow": "tsx --tsconfig tsconfig.json tests/flow.test.ts",
+    "test:concurrency": "tsx --tsconfig tsconfig.json tests/concurrency.test.ts",
     "test:client": "tsx --tsconfig tsconfig.json tests/client.test.ts",
     "test:engine-local": "tsx --tsconfig tsconfig.json tests/engine.local.test.ts"
   },

@@ -9,6 +9,7 @@ interface Account extends LocalUser { salt: string; hash: string; iterations: nu
 export class LocalAuthError extends Error {
   constructor(message: string, readonly code: string) {
     super(message);
+    this.name = "LocalAuthError";
   }
 }
 

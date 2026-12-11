@@ -97,4 +97,11 @@ Estado: **Concluído e testado em lógica** (`test:localauth` 12, `test:flow` 6:
 - Agora: sem servidor, o app cria **conta local** (só neste aparelho; senha guardada só como hash PBKDF2-SHA256 150 mil iterações com sal). O servidor virou opção em "Avançado" na tela de login. Sem servidor não há sincronização nem recuperação de senha; quem perder a senha perde a conta local.
 - Limite conhecido: o banco SQLite WASM do navegador continua sem teste em navegador real.
 
+### Passo 9: causa real do erro ao criar conta (2026-12-11)
+Estado: **Corrigido e testado em Chromium real** (build de produção do Next rodando localmente, emulando celular).
+- Causa: as transações do banco local (SQLite) eram aninhadas por contador e se atropelavam quando duas operações aconteciam ao mesmo tempo (ex.: criar o perfil enquanto outra escrita corria), gerando `no such savepoint`. Os testes em Node não pegavam isso porque eram sequenciais. O mesmo defeito existia no adaptador do Android. Além disso, a tela trocava qualquer erro de conta por um texto genérico, escondendo a causa.
+- Correção: uma transação por vez (fila) nos três adaptadores; o `Repo` não abre transação própria quando o chamador já abriu; erros de conta mostram a mensagem real; erros inesperados mostram o detalhe técnico na tela.
+- Testes: `test:concurrency` (120 escritas simultâneas) e roteiro no Chromium: criar conta → criar tarefa pelo chat → recarregar (persistiu) → sair → entrar → tarefa continua; abrir Finanças, Motion, Automações, Locais, Dispositivos e Diagnóstico sem erro.
+- Não testado: Android real, Safari/iOS, instalação como PWA.
+
 ## Próxima: Etapa 3 (Android nativo: contatos, arquivos, apps, notificações). Ver `AUDITORIA.md` §5.

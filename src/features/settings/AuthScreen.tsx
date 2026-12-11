@@ -102,7 +102,10 @@ export function AuthScreen() {
         await signUp({ username: u, email: email.trim() || undefined, password, display_name: displayName.trim() || undefined });
       }
     } catch (err) {
-      setMessage({ text: friendlyError(err), error: true });
+      const text = friendlyError(err);
+      const detail = err instanceof Error ? err.message : String(err);
+      // Erro inesperado: mostra o detalhe técnico para ser possível diagnosticar pelo celular.
+      setMessage({ text: text === friendlyError(null) ? `${text} (detalhe: ${detail.slice(0, 200)})` : text, error: true });
     } finally {
       setBusy(false);
     }

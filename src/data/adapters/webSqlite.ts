@@ -47,6 +47,7 @@ export async function openWebDatabase(name = "jarvis"): Promise<Database> {
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let chain: Promise<void> = Promise.resolve();
   const persistNow = async () => {
     saveTimer = null;
     const bytes = sqlite3.capi.sqlite3_js_db_export(raw.pointer);
@@ -56,7 +57,6 @@ export async function openWebDatabase(name = "jarvis"): Promise<Database> {
     if (!saveTimer) saveTimer = setTimeout(() => void persistNow(), 300);
   };
 
-  let depth = 0;
   const rows = (sql: string, p?: SqlParams) => raw.exec({ sql, bind: (p ?? []) as unknown[], rowMode: "object", returnValue: "resultRows" }) as Row[];
   const db: Database = {
     async exec(sql) {
@@ -75,20 +75,21 @@ export async function openWebDatabase(name = "jarvis"): Promise<Database> {
       return (rows(sql, p)[0] as T | undefined) ?? null;
     },
     async transaction<T>(fn: () => Promise<T>) {
-      const sp = `sp${depth}`;
-      raw.exec({ sql: depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${sp}` });
-      depth++;
-      try {
-        const out = await fn();
-        depth--;
-        raw.exec({ sql: depth === 0 ? "COMMIT" : `RELEASE ${sp}` });
-        schedule();
-        return out;
-      } catch (e) {
-        depth--;
-        try { raw.exec({ sql: depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${sp}; RELEASE ${sp}` }); } catch { /* já desfeito */ }
-        throw e;
-      }
+      // Uma transação por vez (a conexão é única). Chamadas concorrentes esperam a sua vez; não há transação aninhada.
+      const run = chain.then(async () => {
+        raw.exec({ sql: "BEGIN IMMEDIATE" });
+        try {
+          const out = await fn();
+          raw.exec({ sql: "COMMIT" });
+          schedule();
+          return out;
+        } catch (e) {
+          try { raw.exec({ sql: "ROLLBACK" }); } catch { /* já desfeito */ }
+          throw e;
+        }
+      });
+      chain = run.then(() => undefined, () => undefined);
+      return run;
     },
     async close() {
       if (saveTimer) clearTimeout(saveTimer);
