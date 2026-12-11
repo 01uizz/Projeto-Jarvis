@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useAuth } from "@/components/Providers";
 import { Loading, ErrorState } from "@/components/ui";
+import { Icon } from "@/components/ui/icons";
+import type { IconName } from "@/components/ui/icons";
 import { CoreOrb } from "@/features/voice/CoreOrb";
 import { VoiceMode } from "@/features/voice/VoiceMode";
 import { AgendaView } from "@/features/calendar/AgendaView";
@@ -17,12 +19,12 @@ import { AuthScreen } from "@/features/settings/AuthScreen";
 import { MoreView } from "@/features/settings/MoreView";
 import { TasksView } from "@/features/tasks/TasksView";
 
-const TABS: Array<{ id: TabId; label: string; icon: string }> = [
-  { id: "inicio", label: "Início", icon: "◎" },
-  { id: "chat", label: "Chat", icon: "💬" },
-  { id: "tarefas", label: "Tarefas", icon: "✓" },
-  { id: "agenda", label: "Agenda", icon: "📅" },
-  { id: "mais", label: "Mais", icon: "⋯" },
+const TABS: Array<{ id: TabId; label: string; icon: IconName }> = [
+  { id: "inicio", label: "Início", icon: "home" },
+  { id: "chat", label: "Chat", icon: "chat" },
+  { id: "tarefas", label: "Tarefas", icon: "check" },
+  { id: "agenda", label: "Agenda", icon: "calendar" },
+  { id: "mais", label: "Mais", icon: "more" },
 ];
 
 function NavButton({ t, active, onClick, side }: { t: (typeof TABS)[number]; active: boolean; onClick: () => void; side?: boolean }) {
@@ -32,13 +34,11 @@ function NavButton({ t, active, onClick, side }: { t: (typeof TABS)[number]; act
       aria-current={active ? "page" : undefined}
       className={
         side
-          ? `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm transition ${active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-text"}`
-          : `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] transition ${active ? "text-accent" : "text-muted"}`
+          ? `flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition ${active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-text"}`
+          : `flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${active ? "text-accent" : "text-muted"}`
       }
     >
-      <span className={side ? "w-6 text-center text-lg leading-none" : "text-lg leading-none"} aria-hidden>
-        {t.icon}
-      </span>
+      <Icon name={t.icon} size={side ? 18 : 22} />
       {t.label}
     </button>
   );
@@ -52,33 +52,46 @@ function Shell() {
   const [chatKey, setChatKey] = useState(0); // recarrega o chat depois da conversa por voz (as falas ficam no histórico)
   useDueReminders();
   const online = syncStatus.state !== "offline";
+  const syncText = syncStatus.state === "offline" ? "Offline: alterações ficam na fila" : syncStatus.pending > 0 ? `${syncStatus.pending} para sincronizar` : "Tudo salvo";
   return (
     <div className="app-shell">
-      <aside className="app-sidebar w-60 shrink-0 flex-col gap-1 border-r border-border bg-surface/80 p-3" aria-label="Navegação lateral">
-        <div className="mb-4 flex items-center gap-3 px-2 pt-2">
-          <CoreOrb state={online ? "idle" : "offline"} onClick={() => setVoiceOpen(true)} label="Falar com o JARVIS" />
+      <aside className="app-sidebar w-64 shrink-0 flex-col border-r border-border bg-background-2/70 p-3" aria-label="Navegação lateral">
+        <div className="flex items-center gap-3 px-2 pb-5 pt-2">
+          <CoreOrb state={online ? "idle" : "offline"} onClick={() => setVoiceOpen(true)} label="Falar com o JARVIS" size={30} />
+          <span className="text-[15px] font-semibold">JARVIS</span>
         </div>
-        <p className="px-3 pb-2 font-display text-sm tracking-[0.3em] text-muted">JARVIS</p>
-        {TABS.map((t) => (
-          <NavButton key={t.id} t={t} active={tab === t.id} onClick={() => setTab(t.id)} side />
-        ))}
-        <p className="mt-auto px-3 text-xs text-muted">{syncStatus.state === "offline" ? "Offline: alterações ficam na fila" : syncStatus.pending > 0 ? `${syncStatus.pending} para sincronizar` : "Sincronizado"}</p>
+        <nav className="flex flex-col gap-0.5" aria-label="Seções">
+          {TABS.map((t) => (
+            <NavButton key={t.id} t={t} active={tab === t.id} onClick={() => setTab(t.id)} side />
+          ))}
+        </nav>
+        <p className="mt-auto flex items-center gap-2 px-3 pb-1 text-xs text-muted">
+          <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-success" : "bg-warning"}`} aria-hidden />
+          {syncText}
+        </p>
       </aside>
-      <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col md:max-w-3xl">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <main className="min-h-0 flex-1">
-          {tab === "inicio" && <DashboardView onNavigate={setTab} />}
-          {tab === "chat" && <ChatView key={chatKey} />}
-          {tab === "tarefas" && <TasksView />}
-          {tab === "agenda" && <AgendaView />}
-          {tab === "mais" && <MoreView />}
+          {tab === "chat" ? (
+            <ChatView key={chatKey} />
+          ) : (
+            <div className="mx-auto h-full w-full max-w-3xl">
+              {tab === "inicio" && <DashboardView onNavigate={setTab} />}
+              {tab === "tarefas" && <TasksView />}
+              {tab === "agenda" && <AgendaView />}
+              {tab === "mais" && <MoreView />}
+            </div>
+          )}
         </main>
-        <button
-          onClick={() => setVoiceOpen(true)}
-          aria-label="Falar com o JARVIS"
-          className="app-bottomnav fixed bottom-20 right-4 z-40 h-14 w-14 place-items-center rounded-full bg-accent text-2xl text-accent-contrast shadow-[0_0_1.5rem_var(--accent-soft)]"
-        >
-          <span aria-hidden>🎙</span>
-        </button>
+        {tab !== "chat" ? (
+          <button
+            onClick={() => setVoiceOpen(true)}
+            aria-label="Falar com o JARVIS"
+            className="app-bottomnav fixed bottom-20 right-4 z-40 h-14 w-14 place-items-center rounded-full bg-accent text-accent-contrast shadow-[0_0_1.5rem_var(--accent-soft)]"
+          >
+            <Icon name="mic" size={24} />
+          </button>
+        ) : null}
         <nav className="app-bottomnav safe-bottom glass grid-cols-5 border-t border-border" aria-label="Navegação principal">
           {TABS.map((t) => (
             <NavButton key={t.id} t={t} active={tab === t.id} onClick={() => setTab(t.id)} />

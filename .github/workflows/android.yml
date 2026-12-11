@@ -1,16 +1,25 @@
 name: Android APK
 
 # Gera o APK do JARVIS na nuvem, assina e publica em GitHub Releases.
-# Uso (pelo celular): Actions → "Android APK" → Run workflow → informe versão e código.
+# Roda sozinho quando este arquivo ou scripts/android mudam na branch, ou manualmente
+# (celular: Actions → "Android APK" → Run workflow). O APK também é gravado em public/downloads/
+# para o site oferecer o download (public/downloads/latest.json descreve a versão real).
 on:
+  push:
+    branches: [etapa-2-voz]
+    paths:
+      - ".github/workflows/android.yml"
+      - "scripts/android/**"
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Versão (ex.: 1.0.0)"
-        required: true
+        description: "Versão (ex.: 1.0.0). Vazio = 0.1.<número da execução>"
+        required: false
+        default: ""
       version_code:
-        description: "Código da versão (inteiro, sempre maior que o anterior)"
-        required: true
+        description: "Código da versão (inteiro). Vazio = número da execução"
+        required: false
+        default: ""
       notes:
         description: "Notas da versão"
         required: false
@@ -23,9 +32,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      JARVIS_APP_URL: ${{ vars.JARVIS_APP_URL }}
-      VERSION_NAME: ${{ inputs.version_name }}
-      VERSION_CODE: ${{ inputs.version_code }}
+      # Sem a variável do repositório, o APK abre a URL de produção atual (apenas leitura: nada é publicado lá).
+      JARVIS_APP_URL: ${{ vars.JARVIS_APP_URL || 'https://projeto-jarvis-kappa.vercel.app/app' }}
+      VERSION_NAME: ${{ inputs.version_name || format('0.1.{0}', github.run_number) }}
+      VERSION_CODE: ${{ inputs.version_code || github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,10 +94,26 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jarvis-${{ inputs.version_name }}
-          path: jarvis-${{ inputs.version_name }}.apk
+          name: jarvis-${{ env.VERSION_NAME }}
+          path: jarvis-${{ env.VERSION_NAME }}.apk
+
+      - name: Disponibilizar no site (public/downloads)
+        run: |
+          set -euo pipefail
+          mkdir -p public/downloads
+          cp "jarvis-${VERSION_NAME}.apk" public/downloads/jarvis.apk
+          SHA="$(sha256sum public/downloads/jarvis.apk | cut -d' ' -f1)"
+          SIZE="$(stat -c %s public/downloads/jarvis.apk)"
+          node -e 'const [v,c,sha,size,sign,url]=process.argv.slice(1);require("fs").writeFileSync("public/downloads/latest.json",JSON.stringify({versionName:v,versionCode:Number(c),sha256:sha,sizeBytes:Number(size),signing:sign,appUrl:url,builtAt:new Date().toISOString()},null,2)+"\n")' "$VERSION_NAME" "$VERSION_CODE" "$SHA" "$SIZE" "$SIGNING" "$JARVIS_APP_URL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/downloads
+          git commit -m "chore(android): APK ${VERSION_NAME} para download no site [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Publicar em GitHub Releases
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}

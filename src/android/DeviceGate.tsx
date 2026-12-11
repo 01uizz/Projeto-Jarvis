@@ -14,7 +14,7 @@ export function DeviceGate({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3">
         <span className="h-3 w-3 rounded-full bg-accent anim-pulse" aria-hidden />
-        <p className="tracking-[0.3em]">JARVIS</p>
+        <p className="font-semibold">JARVIS</p>
         <Loading label="Registrando aparelho" />
       </div>
     );

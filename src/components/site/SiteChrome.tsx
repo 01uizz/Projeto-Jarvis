@@ -16,7 +16,7 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-[0.25em]">
+        <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold">
           <span className="h-3 w-3 rounded-full bg-accent" aria-hidden />
           JARVIS
         </Link>

@@ -100,7 +100,7 @@ export function Onboarding() {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-5 py-8">
-      <p className="text-sm uppercase tracking-[0.3em] text-accent">Configuração inicial</p>
+      <p className="text-sm font-medium text-accent">Configuração inicial</p>
       {step === "welcome" && (
         <>
           <h1 className="text-2xl font-semibold">Bem-vindo ao JARVIS</h1>

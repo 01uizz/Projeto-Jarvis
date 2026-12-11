@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "@/components/Providers";
 import { Badge, Button, Card, ErrorState, Loading } from "@/components/ui";
+import { Icon } from "@/components/ui/icons";
 import { CoreOrb } from "@/features/voice/CoreOrb";
 import { AUTONOMY_LABELS } from "@/config/theme";
 import { friendlyError } from "@/lib/errors";
@@ -126,9 +127,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
   if (data.unread > 0) summary.push(`${data.unread} ${data.unread === 1 ? "notificação nova" : "notificações novas"}`);
 
   return (
-    <div className="h-full space-y-3 overflow-y-auto px-4 pb-6 pt-4">
-      <div className="flex justify-center py-2" style={{ transform: "scale(0.7)", transformOrigin: "center" }}>
-        <CoreOrb state="idle" label="Núcleo do JARVIS" />
+    <div className="h-full space-y-4 overflow-y-auto px-4 pb-6 pt-4">
+      <div className="flex justify-center py-3">
+        <CoreOrb state="idle" label="Núcleo do JARVIS" size={104} />
       </div>
       <header>
         <p className="text-sm text-muted">{greeting()}</p>
@@ -137,15 +138,15 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
       </header>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button onClick={() => onNavigate("chat")}>🎙 Falar com o JARVIS</Button>
+        <Button onClick={() => onNavigate("chat")}><Icon name="mic" size={18} />Falar com o JARVIS</Button>
         <Button variant="secondary" onClick={() => onNavigate("tarefas")}>
-          + Nova tarefa
+          <Icon name="plus" size={18} />Nova tarefa
         </Button>
         <Button variant="secondary" onClick={() => onNavigate("agenda")}>
-          📅 Agenda e lembretes
+          <Icon name="calendar" size={18} />Agenda e lembretes
         </Button>
         <Button variant="secondary" onClick={() => onNavigate("mais")}>
-          ⚙ Configurações
+          <Icon name="more" size={18} />Configurações
         </Button>
       </div>
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Box } from "@/components/site/SiteChrome";
+import { readApkInfo } from "@/lib/apk";
 import { fetchReleasesPublic } from "@/lib/releases";
 
 export const revalidate = 60;
@@ -7,10 +8,11 @@ export const revalidate = 60;
 export default async function Home() {
   const { releases } = await fetchReleasesPublic(1);
   const latest = releases[0];
+  const apk = await readApkInfo();
   return (
     <div className="mx-auto max-w-5xl space-y-12 px-4 pt-14">
       <section className="space-y-5">
-        <p className="text-sm uppercase tracking-[0.3em] text-accent">Assistente pessoal de IA</p>
+        <p className="text-sm font-medium text-accent">Assistente pessoal de IA</p>
         <h1 className="max-w-2xl text-4xl font-semibold leading-tight sm:text-5xl">O JARVIS no seu Android, ligado à sua vida digital.</h1>
         <p className="max-w-xl text-lg text-muted">
           Converse ou fale com o JARVIS para criar tarefas, lembretes e eventos, guardar o que importa e deixar o seu celular executar ações reais, sempre com a sua permissão.
@@ -24,7 +26,7 @@ export default async function Home() {
           </Link>
         </div>
         <p className="text-sm text-muted">
-          {latest ? `Versão atual: ${latest.versionName ?? "sem nome"} (código ${latest.versionCode ?? "?"})` : "Nenhuma versão do aplicativo foi publicada ainda."}
+          {apk ? `Versão atual: ${apk.versionName} (código ${apk.versionCode})` : latest ? `Versão atual: ${latest.versionName ?? "sem nome"} (código ${latest.versionCode ?? "?"})` : "O APK ainda está sendo gerado."}
         </p>
       </section>
 

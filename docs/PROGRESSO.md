@@ -105,3 +105,8 @@ Estado: **Corrigido e testado em Chromium real** (build de produção do Next ro
 - Não testado: Android real, Safari/iOS, instalação como PWA.
 
 ## Próxima: Etapa 3 (Android nativo: contatos, arquivos, apps, notificações). Ver `AUDITORIA.md` §5.
+
+## Passo 10: acabamento visual e APK (Implementado, aguardando teste real no aparelho)
+- Visual: paleta JARVIS mantida (azul-noite/ciano, núcleo luminoso). Tipografia única (Inter), hierarquia e espaçamentos consistentes, ícones de linha (sem emojis na navegação, chat e início), menu lateral discreto, chat centralizado com composer em pílula, sugestões clicáveis, painel do agente (telas largas) com atividade real da conversa. Verificado em build real + Chromium (celular e desktop).
+- Não iniciado: conversas agrupadas em projetos (exige coluna/tabela de projetos e sincronização) e painel de artefatos.
+- APK: workflow `.github/workflows/android.yml` roda no push da branch (e manualmente), compila, assina e grava `public/downloads/jarvis.apk` + `latest.json`; a página /download só mostra o botão se o arquivo existir. Estado: aguardando a primeira execução do Action. Sem keystore nos Secrets a assinatura é temporária (não atualiza por cima de versões anteriores). Sem `JARVIS_APP_URL` o APK abre a URL de produção atual.

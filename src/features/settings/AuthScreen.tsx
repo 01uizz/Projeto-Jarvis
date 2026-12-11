@@ -1,5 +1,6 @@
 "use client";
 
+import { CoreOrb } from "@/features/voice/CoreOrb";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Button, Card, Input } from "@/components/ui";
@@ -117,8 +118,8 @@ export function AuthScreen() {
     <main className="flex min-h-dvh items-center justify-center px-4 py-8">
       <div className="anim-in w-full max-w-sm space-y-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 h-14 w-14 rounded-full border-2 border-accent bg-accent-soft" aria-hidden />
-          <h1 className="text-2xl font-semibold tracking-[0.3em]">JARVIS</h1>
+          <div className="mx-auto mb-4 flex justify-center" aria-hidden><span className="pointer-events-none"><CoreOrb state="idle" size={56} /></span></div>
+          <h1 className="text-2xl font-semibold">JARVIS</h1>
           <p className="mt-1 text-sm text-muted">Seu assistente pessoal</p>
         </div>
         <Card>
