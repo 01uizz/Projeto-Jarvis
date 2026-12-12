@@ -20,7 +20,7 @@ async function main() {
   const t = parsePlan('Claro! {"kind":"tool","tool":"create_task","params":{"title":"x"},"confirm":true}', names);
   ok(t.kind === "tool" && t.tool === "create_task" && t.confirm === true, "plano de ferramenta (com texto em volta)");
   ok(await throws(() => parsePlan('{"kind":"tool","tool":"apagar_tudo","params":{}}', names)), "ferramenta inexistente é recusada");
-  ok(await throws(() => parsePlan("sem json", names)), "sem JSON é recusado");
+  ok(parsePlan("sem json", names).kind === "reply", "texto puro vira só resposta de conversa (nunca ação)");
   ok(await throws(() => parsePlan('{"kind":"reply","text":""}', names)), "resposta vazia é recusada");
   ok(await throws(() => parsePlan('{"kind":"x"}', names)), "formato desconhecido é recusado");
   const prompt = buildSystemPrompt(listTools(), new Date("2026-12-01T10:00:00Z"));

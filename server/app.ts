@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { DatabaseSync } from "node:sqlite";
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 import { COMMON_COLUMNS, SYNC_TABLES } from "../src/data/schema";
+import { handleInbound, normalizePhone, parseInbound, sendText, verifyChallenge, verifySignature } from "./connectors/whatsapp";
+import type { WhatsAppConfig } from "./connectors/whatsapp";
 
 export interface ServerOptions {
   dbPath?: string;
@@ -16,6 +18,10 @@ export interface ServerOptions {
   adminToken?: string;
   /** Chama o provedor de IA (chave só no servidor). Sem isso, /ai/complete responde 501. */
   aiComplete?: (system: string, user: string) => Promise<string>;
+  /** WhatsApp Business Cloud API (Meta). Sem isso, as rotas do WhatsApp respondem 501. */
+  whatsapp?: WhatsAppConfig;
+  /** Para testes: substitui o fetch usado para falar com a Meta. */
+  fetchFn?: typeof fetch;
 }
 
 const SERVER_SCHEMA = `
@@ -31,6 +37,8 @@ CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, version_name TEXT NOT NULL, version_code INTEGER NOT NULL UNIQUE, release_notes TEXT, min_android_version TEXT, download_url TEXT, is_required INTEGER NOT NULL DEFAULT 0, published_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS login_failures (key TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS login_failures_key ON login_failures (key, at);
+CREATE TABLE IF NOT EXISTS wa_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS wa_replies (sender TEXT NOT NULL, at INTEGER NOT NULL);
 `;
 
 class HttpError extends Error {
@@ -224,6 +232,52 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
       db.prepare("INSERT INTO releases (id, version_name, version_code, release_notes, min_android_version, download_url, is_required, published_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (version_code) DO UPDATE SET version_name = excluded.version_name, release_notes = excluded.release_notes, min_android_version = excluded.min_android_version, download_url = excluded.download_url, is_required = excluded.is_required").run(randomUUID(), String(b.version_name), b.version_code, b.release_notes ?? null, b.min_android_version ?? null, b.download_url ?? null, b.is_required ? 1 : 0, iso());
       return send(res, 201, { ok: true });
     }
+    // ---- WhatsApp (webhook público, verificado pela Meta com token e assinatura HMAC) ----
+    if (path === "/webhooks/whatsapp" && m === "GET") {
+      const wa = opts.whatsapp;
+      if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      const ch = verifyChallenge(url.searchParams, wa.verifyToken);
+      if (ch === null) throw new HttpError(403, "Token de verificação inválido.", "forbidden");
+      res.writeHead(200, { "content-type": "text/plain" });
+      return void res.end(ch);
+    }
+    if (path === "/webhooks/whatsapp" && m === "POST") {
+      const wa = opts.whatsapp;
+      if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size > 1_000_000) throw new HttpError(413, "Pedido grande demais.", "too_large");
+        chunks.push(c as Buffer);
+      }
+      const raw = Buffer.concat(chunks);
+      if (!verifySignature(raw, req.headers["x-hub-signature-256"] as string | undefined, wa.appSecret)) throw new HttpError(403, "Assinatura inválida.", "bad_signature");
+      let payload: unknown;
+      try { payload = JSON.parse(raw.toString("utf8")); } catch { throw new HttpError(400, "JSON inválido.", "bad_json"); }
+      const fetchFn = opts.fetchFn ?? fetch;
+      const results: Array<{ id: string; replied: boolean; reason: string }> = [];
+      for (const msg of parseInbound(payload)) {
+        try {
+          const r = await handleInbound(wa, msg, {
+            aiComplete: opts.aiComplete,
+            send: (to, body) => sendText(wa, to, body, fetchFn),
+            seen: (id) => {
+              const had = db.prepare("SELECT 1 FROM wa_seen WHERE id = ?").get(id);
+              if (!had) db.prepare("INSERT INTO wa_seen (id, at) VALUES (?,?)").run(id, clock());
+              return !!had;
+            },
+            repliesLastHour: (from) => Number((db.prepare("SELECT COUNT(*) AS n FROM wa_replies WHERE sender = ? AND at > ?").get(from, clock() - 3_600_000) as { n: number }).n),
+            logReply: (from) => void db.prepare("INSERT INTO wa_replies (sender, at) VALUES (?,?)").run(from, clock()),
+          });
+          results.push({ id: msg.id, ...r });
+        } catch (e) {
+          console.error("whatsapp: falha ao tratar mensagem", e);
+          results.push({ id: msg.id, replied: false, reason: "error" });
+        }
+      }
+      return send(res, 200, { ok: true, results });
+    }
     if (path === "/auth/username-available" && m === "GET") {
       const u = (url.searchParams.get("u") ?? "").trim().toLowerCase();
       const taken = !u || !!db.prepare("SELECT 1 FROM users WHERE username_lower = ?").get(u);
@@ -333,6 +387,27 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
       listeners.set(auth.uid, set);
       req.on("close", () => set.delete(res));
       return;
+    }
+    if (path === "/connectors/status" && m === "GET") {
+      const wa = opts.whatsapp;
+      return send(res, 200, { ai: !!opts.aiComplete, whatsapp: { configured: !!wa, autoReply: !!wa?.autoReply?.enabled } });
+    }
+    if (path === "/connectors/whatsapp/send" && m === "POST") {
+      const wa = opts.whatsapp;
+      if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      const b = await readJson(req, 20_000);
+      const to = normalizePhone(String(b.to ?? ""));
+      const text = String(b.text ?? "").trim();
+      if (!to || !text || text.length > 4000) throw new HttpError(400, "Informe um número válido e o texto da mensagem.", "bad_message");
+      const key = `wasend:${auth.uid}`;
+      db.prepare("DELETE FROM login_failures WHERE key = ? AND at < ?").run(key, clock() - 60_000);
+      if (recentAi(key) >= 20) throw new HttpError(429, "Muitos envios. Aguarde um minuto.", "rate_limited");
+      db.prepare("INSERT INTO login_failures (key, at) VALUES (?,?)").run(key, clock());
+      try {
+        return send(res, 200, await sendText(wa, to, text, opts.fetchFn ?? fetch));
+      } catch (e) {
+        throw new HttpError(502, e instanceof Error ? e.message : "O WhatsApp recusou o envio.", "wa_failed");
+      }
     }
     if (path === "/ai/status" && m === "GET") return send(res, 200, { configured: !!opts.aiComplete });
     if (path === "/ai/complete" && m === "POST") {

@@ -183,14 +183,41 @@ export const rulesProvider: AIProvider = {
       }
     }
 
-    // 6) Integrações externas (sem conexão real)
+    // 6a) Spotify (API oficial, depende de o Spotify estar conectado)
+    {
+      const sp = /spotify/.test(lower);
+      const music = /\b(m[úu]sica|faixa|som)\b/.test(lower);
+      if (/o que (?:est[áa]|ta|tá) tocando|qual (?:m[úu]sica|som) (?:est[áa]|tá) tocando/.test(lower)) return { kind: "tool", tool: "spotify_now_playing", params: {} };
+      if ((sp || music) && /\b(paus[ae]|par[ae])\b/.test(lower)) return { kind: "tool", tool: "spotify_pause", params: {} };
+      if ((sp || music) && /\b(pr[óo]xima|pul[ae]|pular)\b/.test(lower)) return { kind: "tool", tool: "spotify_next", params: {} };
+      if ((sp || music) && /\b(anterior|volt[ae])\b/.test(lower)) return { kind: "tool", tool: "spotify_previous", params: {} };
+      const play = text.match(/^(?:toqu?e|toca|tocar|coloc[ae]r?|p[õo]e|ponha|reproduz[ai]r?)\s+(.+)$/i);
+      if (play && (sp || /^(?:toqu?e|toca|tocar)\b/i.test(text) || music)) {
+        const q = play[1].replace(/\s+no\s+spotify\b.*$/i, "").replace(/^(?:uma?\s+)?(?:m[úu]sica|faixa)\s+(?:d[aoe]s?\s+)?/i, "").replace(/[.!?]+$/, "").trim();
+        if (q && !/^(?:um|uma|o|a)$/i.test(q)) return { kind: "tool", tool: "spotify_play", params: { query: q } };
+      }
+    }
+
+    // 6b) Cobrança Pix (gera o copia-e-cola para RECEBER; não paga nada)
+    if (/\bpix\b/.test(lower) && /\b(cobran[çc]a|cobrar|gere|gerar|gera|crie|criar|fa[çc]a|fazer|copia e cola|copia-e-cola|qr)\b/.test(lower) && !/\b(pagu?e|pagar|transfir)/.test(lower)) {
+      const v = lower.match(/r\$\s?(\d[\d.]*(?:,\d{1,2})?)/);
+      const amount = v ? Number(v[1].replace(/\./g, "").replace(",", ".")) : undefined;
+      return { kind: "tool", tool: "pix_charge", params: amount ? { amount } : {} };
+    }
+
+    // 6c) Integrações externas
     if (/\b(envi[ae]|mand[ae])\b.*\be-?mail\b/.test(lower)) {
       const to = lower.match(/para\s+([^\s,.]+(?:\s+[^\s,.]+)?)/)?.[1] ?? "";
       return { kind: "tool", tool: "email_send", params: { to, body: text } };
     }
     if (/\b(envi[ae]|mand[ae])\b.*\b(whatsapp|mensagem|zap)\b/.test(lower)) {
-      const to = lower.match(/para\s+([^\s,.]+(?:\s+[^\s,.]+)?)/)?.[1] ?? "";
-      return { kind: "tool", tool: "message_send", params: { to, body: text } };
+      const m = text.match(/\bpara\s+(?:(?:o|a|os|as)\s+)?(.+?)\s*(?:,|:|\bdizendo\b|\bfalando\b|\bavisando\b|\bperguntando\b|\bcom a mensagem\b)\s*(.+)$/i);
+      if (!m) {
+        const who = text.match(/\bpara\s+(?:(?:o|a|os|as)\s+)?([^,.:]+)/i)?.[1]?.trim();
+        return { kind: "reply", text: who ? `O que devo dizer para ${who}? Escreva, por exemplo: “mande uma mensagem para ${who} dizendo que já estou chegando”.` : "Para quem é a mensagem e o que devo dizer? Por exemplo: “mande uma mensagem para a Maria dizendo oi”.", unmatched: false } as AgentPlan;
+      }
+      const body = m[2].trim().replace(/^(?:que|:)\s*/i, "");
+      return { kind: "tool", tool: "message_send", params: { to: m[1].trim(), body: body.charAt(0).toUpperCase() + body.slice(1) } };
     }
     if (/\b(pagu?e|pagar|pix|transfira|transferir)\b/.test(lower)) {
       return { kind: "tool", tool: "payment_execute", params: { amount: lower.match(/r\$\s?([\d.,]+)/)?.[1] ?? "", recipient: "" } };
@@ -226,7 +253,7 @@ export const rulesProvider: AIProvider = {
     if (/automa[çc][ãa]o|automatiz|todo (domingo|dia|segunda|s[áa]bado)/.test(lower)) {
       return {
         kind: "reply",
-        text: "As automações ainda não funcionam: a estrutura existe no banco, mas o motor que executa tarefas agendadas em segundo plano ainda não foi implementado. Nada foi criado. Se você quiser um aviso único, posso criar um lembrete.",
+        text: "As automações são criadas em Mais → Automações (rotinas diárias que rodam com o app aberto, com as mesmas permissões do chat). Pelo chat ainda não crio automações; para um aviso único, posso criar um lembrete.",
       };
     }
 
@@ -236,7 +263,8 @@ export const rulesProvider: AIProvider = {
     }
     return {
       kind: "reply",
-      text: "Ainda não entendi esse pedido. Neste momento eu sei criar, concluir e excluir tarefas, lembretes e eventos, guardar e consultar anotações, ler sua agenda e suas notificações. Respostas de conversa livre dependem de um provedor de IA, que ainda não está conectado.",
+      unmatched: true,
+      text: "Ainda não entendi esse pedido. Sem uma IA conectada eu só sei criar, concluir e excluir tarefas, lembretes e eventos, guardar e consultar anotações, ler sua agenda e registrar despesas. Para conversar livremente comigo, conecte uma IA em Mais → IA e autonomia → Conexão com a IA.",
     };
   },
 };

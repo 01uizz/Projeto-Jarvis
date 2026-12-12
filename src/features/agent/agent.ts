@@ -3,7 +3,7 @@ import { ActionError, ActionHistory, ConfirmationManager, PermissionManager, cap
 import type { ConfirmationChannel } from "@/core/engine";
 import type { AuditOrigin } from "@/services/audit";
 import type { ActionSummary, PendingConfirmation } from "@/types";
-import type { AIProvider, ToolDefinition, ToolParams } from "./types";
+import type { AIProvider, ChatTurn, ToolDefinition, ToolParams } from "./types";
 
 export interface AgentResponse {
   text: string;
@@ -36,11 +36,11 @@ export class Agent {
     this.history = new ActionHistory(db, userId);
   }
 
-  async handle(message: string): Promise<AgentResponse> {
+  async handle(message: string, history?: ChatTurn[]): Promise<AgentResponse> {
     const now = new Date();
     let plan;
     try {
-      plan = await this.provider.plan(message, { now });
+      plan = await this.provider.plan(message, { now, history });
     } catch (e) {
       return this.fail(e, "Não consegui interpretar esse pedido agora. Tente novamente.");
     }

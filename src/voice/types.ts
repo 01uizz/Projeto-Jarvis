@@ -1,5 +1,5 @@
 /** Estados reais do núcleo. Cada um só é usado quando o sistema de fato está naquele estado. */
-export type CoreState = "idle" | "listening" | "processing" | "thinking" | "confirming" | "executing" | "speaking" | "offline" | "error";
+export type CoreState = "idle" | "listening" | "processing" | "thinking" | "confirming" | "executing" | "storing" | "speaking" | "offline" | "error";
 
 export const CORE_STATE_LABEL: Record<CoreState, string> = {
   idle: "Aguardando",
@@ -8,6 +8,7 @@ export const CORE_STATE_LABEL: Record<CoreState, string> = {
   thinking: "Processando",
   confirming: "Aguardando confirmação",
   executing: "Executando",
+  storing: "Armazenando na memória",
   speaking: "Respondendo",
   offline: "Sem conexão",
   error: "Erro",

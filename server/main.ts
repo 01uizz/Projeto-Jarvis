@@ -17,7 +17,11 @@ if (secret.length < 16) {
   console.error("Defina JARVIS_SECRET (mínimo 16 caracteres). Ex.: openssl rand -hex 32");
   process.exit(1);
 }
-const srv = createJarvisServer({ dbPath: process.env.JARVIS_DB ?? "./data/jarvis-server.db", secret, allowRegistration: process.env.JARVIS_ALLOW_REGISTRATION !== "false", adminToken: process.env.JARVIS_ADMIN_TOKEN, aiComplete: anthropicKey ? aiComplete : undefined });
+const waToken = process.env.WHATSAPP_TOKEN, waPhone = process.env.WHATSAPP_PHONE_ID, waVerify = process.env.WHATSAPP_VERIFY_TOKEN, waSecret = process.env.WHATSAPP_APP_SECRET;
+const whatsapp = waToken && waPhone && waVerify && waSecret
+  ? { token: waToken, phoneNumberId: waPhone, verifyToken: waVerify, appSecret: waSecret, autoReply: { enabled: process.env.WHATSAPP_AUTOREPLY === "1", allowed: (process.env.WHATSAPP_ALLOWED ?? "").split(",").map((s) => s.trim()).filter(Boolean), ownerName: process.env.WHATSAPP_OWNER_NAME ?? "o dono" } }
+  : undefined;
+const srv = createJarvisServer({ whatsapp, dbPath: process.env.JARVIS_DB ?? "./data/jarvis-server.db", secret, allowRegistration: process.env.JARVIS_ALLOW_REGISTRATION !== "false", adminToken: process.env.JARVIS_ADMIN_TOKEN, aiComplete: anthropicKey ? aiComplete : undefined });
 const port = Number(process.env.PORT ?? 8787);
 srv.listen(port, process.env.HOST ?? "0.0.0.0").then((p) => console.log(`JARVIS server em :${p}`));
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => srv.close().then(() => process.exit(0)));

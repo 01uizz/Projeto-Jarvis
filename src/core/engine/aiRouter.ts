@@ -1,4 +1,4 @@
-import type { AgentPlan, AIProvider } from "@/features/agent/types";
+import type { AgentPlan, AIProvider, ChatTurn } from "@/features/agent/types";
 
 export type Complexity = "simple" | "complex";
 export type ProviderKind = "local" | "online";
@@ -69,18 +69,26 @@ export class AIRouter implements AIProvider {
     });
   }
 
-  async plan(message: string, ctx: { now: Date }): Promise<AgentPlan> {
+  async plan(message: string, ctx: { now: Date; history?: ChatTurn[] }): Promise<AgentPlan> {
     const candidates = await this.choose(message);
     if (candidates.length === 0) throw new Error("Nenhum provedor de IA disponível no momento.");
     let lastError: unknown;
+    let unmatched: AgentPlan | null = null;
     for (const c of candidates) {
       try {
-        return await c.provider!.provider.plan(message, ctx);
+        const plan = await c.provider!.provider.plan(message, ctx);
+        // O provedor de regras não entendeu: tenta a IA (conversa livre). Sem IA, devolve a resposta honesta das regras.
+        if (plan.kind === "reply" && plan.unmatched) {
+          unmatched = plan;
+          continue;
+        }
+        return plan;
       } catch (e) {
         lastError = e;
         console.error(`[JARVIS] provedor ${c.provider!.provider.id} falhou`, e);
       }
     }
+    if (unmatched) return unmatched;
     throw lastError instanceof Error ? lastError : new Error("Todos os provedores de IA falharam.");
   }
 }

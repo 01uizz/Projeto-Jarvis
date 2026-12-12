@@ -19,6 +19,20 @@ const STATUS_LABEL: Record<ActionStatus, { text: string; tone: "success" | "dang
   cancelled: { text: "Cancelado", tone: "neutral" },
 };
 
+const URL_RE = /(https?:\/\/[^\s<>"')]+)/g;
+/** Transforma links em toques clicáveis (ex.: WhatsApp com a mensagem pronta). Só http(s). */
+function linkify(text: string): React.ReactNode[] {
+  return text.split(URL_RE).map((part, i) =>
+    i % 2 === 1 ? (
+      <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline underline-offset-2">
+        {part.startsWith("https://wa.me/") ? "Abrir no WhatsApp" : part}
+      </a>
+    ) : (
+      part
+    ),
+  );
+}
+
 function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve: (m: ChatMessage, approve: boolean) => void; busy: boolean }) {
   const mine = message.role === "user";
   const actions = message.metadata?.actions ?? [];
@@ -34,11 +48,11 @@ function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve:
     <div className="anim-in flex items-start gap-3">
       <span className="mt-1 shrink-0" aria-hidden>
         <span className="pointer-events-none block">
-          <CoreOrb state="idle" size={22} />
+          <CoreOrb state="idle" size={22} still />
         </span>
       </span>
       <div className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px] leading-7">
-        {message.content}
+        {linkify(message.content)}
         {actions.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {actions.map((a, i) => (
@@ -206,7 +220,7 @@ export function ChatView() {
               <ErrorState message={error} onRetry={reload} />
             ) : messages.length === 0 ? (
               <div className="flex flex-col items-center px-2 pb-4 pt-10 text-center">
-                <CoreOrb state="idle" size={72} />
+                <CoreOrb state="idle" size={84} />
                 <h2 className="mt-6 text-2xl">Como posso ajudar?</h2>
                 <p className="mt-2 text-sm text-muted">Toque em uma sugestão ou escreva abaixo.</p>
                 <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">

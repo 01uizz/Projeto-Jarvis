@@ -47,7 +47,7 @@ export interface ToolDefinition {
 }
 
 export type AgentPlan =
-  | { kind: "reply"; text: string }
+  | { kind: "reply"; text: string; /** O provedor de regras não reconheceu o pedido: o roteador tenta uma IA, se houver. */ unmatched?: boolean }
   | {
       kind: "tool";
       tool: string;
@@ -61,5 +61,11 @@ export type AgentPlan =
 export interface AIProvider {
   id: string;
   /** Interpreta a mensagem e decide entre responder ou usar uma ferramenta. */
-  plan(message: string, ctx: { now: Date }): Promise<AgentPlan>;
+  plan(message: string, ctx: { now: Date; history?: ChatTurn[] }): Promise<AgentPlan>;
+}
+
+/** Uma fala recente da conversa, dada à IA como contexto. */
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
 }

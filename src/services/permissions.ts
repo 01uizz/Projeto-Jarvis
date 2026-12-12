@@ -15,6 +15,7 @@ export const DEFAULT_PERMISSIONS: Record<string, boolean> = {
   location: false,
   email: false,
   messaging: false,
+  spotify: true,
   payments: false,
   purchases: false,
 };
@@ -31,6 +32,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   location: "Localização e Motion (privados)",
   email: "E-mail",
   messaging: "Mensagens (WhatsApp etc.)",
+  spotify: "Spotify (tocar, pausar, trocar de música)",
   payments: "Pagamentos",
   purchases: "Compras",
 };

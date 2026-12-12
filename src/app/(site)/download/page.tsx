@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Box, Page, ReleaseCard } from "@/components/site/SiteChrome";
+import { OrbShowcase } from "@/components/site/OrbShowcase";
 import { readApkInfo } from "@/lib/apk";
 import { fetchReleasesPublic } from "@/lib/releases";
 
@@ -14,6 +15,7 @@ export default async function Download() {
   const latest = releases[0];
   return (
     <Page title="Baixar JARVIS para Android" intro="Instale o aplicativo no seu celular Android.">
+      <div className="site-rise flex justify-center py-2"><OrbShowcase size={96} compact /></div>
       {apk ? (
         <Box title={`JARVIS ${apk.versionName}`}>
           <p>

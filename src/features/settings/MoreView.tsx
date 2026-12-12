@@ -5,6 +5,8 @@ import type { FormEvent, ReactNode } from "react";
 import { useAuth, useTheme } from "@/components/Providers";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Input, Loading, Tabs, useToast } from "@/components/ui";
 import { ACCENT_COLORS } from "@/config/theme";
+import { AIConnectionPanel } from "@/features/ai/AIConnectionPanel";
+import { IntegrationsPanel } from "@/features/integrations/IntegrationsPanel";
 import { AutomationPanel } from "@/features/automation/AutomationPanel";
 import { FinancePanel } from "@/features/finance/FinancePanel";
 import { MotionPanel } from "@/features/motion/MotionPanel";
@@ -205,42 +207,6 @@ function NotificationsPanel() {
   );
 }
 
-const INTEGRATIONS = [
-  { key: "google", label: "Google (Gmail e Calendar)" },
-  { key: "microsoft", label: "Microsoft (Outlook)" },
-  { key: "whatsapp", label: "WhatsApp" },
-];
-
-function IntegrationsPanel() {
-  const { db, user } = useAuth();
-  const [status, setStatus] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (!db || !user) return;
-    db
-      .from("integrations")
-      .select("provider, status")
-      .eq("user_id", user.id)
-      .then(({ data }) => {
-        const map: Record<string, string> = {};
-        for (const row of data ?? []) map[String(row.provider)] = String(row.status);
-        setStatus(map);
-      });
-  }, [db, user]);
-
-  return (
-    <div className="space-y-2">
-      <p className="text-sm text-muted">Essa integração ainda não está conectada. A estrutura está pronta, mas nenhum serviço externo foi implementado: nada é lido nem enviado.</p>
-      {INTEGRATIONS.map((i) => (
-        <Card key={i.key} className="flex items-center justify-between !p-3">
-          <span className="text-[15px]">{i.label}</span>
-          <Badge tone={status[i.key] === "connected" ? "success" : "neutral"}>{status[i.key] === "connected" ? "Conectado" : "Não conectado"}</Badge>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 function ChangePassword() {
   const { changePassword } = useAuth();
   const toast = useToast();
@@ -348,7 +314,12 @@ function Panel({ section }: { section: Section }): ReactNode {
     case "tema":
       return <ThemePanel />;
     case "ia":
-      return <AutonomyPanel />;
+      return (
+        <div className="space-y-4">
+          <AIConnectionPanel />
+          <AutonomyPanel />
+        </div>
+      );
     case "memoria":
       return <MemoryPanel />;
     case "permissoes":

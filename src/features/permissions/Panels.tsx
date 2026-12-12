@@ -75,7 +75,7 @@ export function PermissionsPanel() {
   };
 
   if (!perms) return <Loading />;
-  const notReady = new Set(["email", "messaging", "payments", "purchases", "web_search"]);
+  const notReady = new Set(["email", "payments", "purchases", "web_search"]);
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted">Escolha quais recursos o JARVIS pode usar. Recursos sem integração ainda não executam nada, mesmo ativados.</p>

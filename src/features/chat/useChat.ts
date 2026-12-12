@@ -6,6 +6,7 @@ import { coreClient } from "@/core/coreClient";
 import { parseConfirmationReply } from "@/core/engine/confirmationManager";
 import type { ConfirmationChannel } from "@/core/engine/confirmationManager";
 import type { AgentResponse } from "@/features/agent/agent";
+import { clearOrbIf, flashOrbState, setOrbState } from "@/features/voice/orbBus";
 import { friendlyError } from "@/lib/errors";
 import { getOrCreateConversation, loadMessages, saveMessage, startNewConversation, updateMessageMetadata } from "@/services/conversations";
 import type { ChatMessage } from "@/types";
@@ -46,6 +47,8 @@ export function useChat() {
         confirmation: res.confirmation,
       });
       setMessages((prev) => [...prev, saved]);
+      // o núcleo só mostra "armazenando" quando uma ferramenta de memória realmente concluiu
+      if (res.actions.some((a) => a.tool === "memory_save" && a.status === "success")) flashOrbState("storing");
     },
     [db, user],
   );
@@ -73,6 +76,7 @@ export function useChat() {
       if (!content || !db || !user || !conversationId.current || sending) return;
       setSending(true);
       setError(null);
+      setOrbState("thinking");
       try {
         const userMsg = await saveMessage(db, user.id, conversationId.current, "user", content);
         setMessages((prev) => [...prev, userMsg]);
@@ -83,11 +87,14 @@ export function useChat() {
         if (pending && reply !== "ambiguous") {
           await resolveInternal(pending, reply === "yes", "text");
         } else {
-          await appendAssistant(await coreClient.message(db, content));
+          const history = messages.filter((m) => m.content.trim()).slice(-10).map((m) => ({ role: m.role === "user" ? ("user" as const) : ("assistant" as const), content: m.content }));
+          await appendAssistant(await coreClient.message(db, content, history));
         }
       } catch (e) {
         setError(friendlyError(e, "Não consegui enviar essa mensagem. Tente novamente."));
+        flashOrbState("error", 2200);
       } finally {
+        clearOrbIf("thinking");
         setSending(false);
       }
     },

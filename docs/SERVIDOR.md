@@ -25,3 +25,8 @@ O servidor (`server/main.ts`) guarda contas, sincroniza os aparelhos, publica ve
 
 ## Teste local (sem hospedar)
 `JARVIS_SECRET=$(openssl rand -hex 32) npm run server` e abrir `http://localhost:8787/health`.
+
+## WhatsApp (API oficial da Meta) no servidor
+Opcional. Sem estas variáveis o servidor funciona normalmente e o WhatsApp do app continua só preparando a mensagem. Detalhes, estados e o que depende do Luiz: `docs/INTEGRACOES.md`.
+`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `ANTHROPIC_API_KEY`, `WHATSAPP_AUTOREPLY=1`, `WHATSAPP_ALLOWED=5511988887777,…`, `WHATSAPP_OWNER_NAME`.
+Webhook: `https://SEU-SERVIDOR/webhooks/whatsapp`. Rotas autenticadas: `GET /connectors/status`, `POST /connectors/whatsapp/send`.

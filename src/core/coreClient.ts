@@ -4,6 +4,9 @@ import type { AgentResponse } from "@/features/agent/agent";
 import { createHybridRouter } from "@/ai/router";
 import { OllamaClient } from "@/ai/ollama";
 import { ProxyClient } from "@/ai/proxy";
+import { DirectAnthropicClient } from "@/ai/direct";
+import { FirstAvailableClient } from "@/ai/chain";
+import type { ChatTurn } from "@/features/agent/types";
 
 const isNative = () => Boolean((globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 const localOnly = () => {
@@ -18,7 +21,7 @@ const localOnly = () => {
 function makeAgent(db: DataClient): Agent {
   const router = createHybridRouter({
     ollama: isNative() ? undefined : new OllamaClient(),
-    online: new ProxyClient(),
+    online: new FirstAvailableClient([new ProxyClient(), new DirectAnthropicClient()]),
     prefs: () => ({ localOnly: localOnly(), online: typeof navigator === "undefined" ? true : navigator.onLine }),
   });
   return new Agent(db, db.userId, router);
@@ -31,9 +34,9 @@ function makeAgent(db: DataClient): Agent {
 export class CoreUnavailableError extends Error {}
 
 export const coreClient = {
-  async message(db: DataClient, message: string): Promise<AgentResponse> {
+  async message(db: DataClient, message: string, history?: ChatTurn[]): Promise<AgentResponse> {
     try {
-      return await makeAgent(db).handle(message);
+      return await makeAgent(db).handle(message, history);
     } catch (e) {
       console.error("[JARVIS Core]", e);
       throw new CoreUnavailableError("O Core encontrou um erro inesperado. Tente novamente.");

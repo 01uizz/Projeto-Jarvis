@@ -116,3 +116,13 @@ Estado: **Corrigido e testado em Chromium real** (build de produção do Next ro
 - Correções: endereço igual à origem do app é descartado; qualquer servidor informado passa por `/health` antes de ser usado; mensagens claras; botão "Usar só neste aparelho (sem servidor)"; Avançado abre sozinho quando há servidor salvo.
 - Entrada simplificada (modo local): cadastro só com Nome + senha (mín. 6, sem medidor/confirmação), sem e-mail e sem username; identificador interno automático; login pelo nome. Com servidor configurado o cadastro continua exigindo username.
 - Testes: localauth 17/17; fluxo no navegador (criar → tarefa → sair → entrar → tarefa continua → recarregar).
+
+## Passo 12: conversa livre, integrações e núcleo animado
+- **Conversa livre (Concluído e testado com IA simulada):** chat com contexto (últimas 10 falas) usando a chave da Anthropic do próprio Luiz (guardada só no aparelho; tela em Mais → IA e autonomia). Sem chave o app diz como conectar e as regras locais seguem funcionando. Resposta em texto puro da IA vira conversa, nunca ação.
+- **WhatsApp:** mensagem pronta por link (`wa.me`) com permissão + confirmação (Concluído e testado). Servidor com webhook assinado, envio pela API oficial e resposta automática com travas (Estrutura pronta, testado com a Meta simulada; depende de servidor hospedado e conta Meta Business).
+- **Pix:** cobrança copia-e-cola (BR Code) real e validada (Concluído e testado). Pagar continua bloqueado (Bloqueado por dependência externa).
+- **Spotify:** OAuth PKCE sem segredo e comandos (Estrutura pronta, Spotify simulado; depende do Client ID do Luiz e de Premium).
+- **Painel Integrações** mostra o estado real de cada serviço. Detalhes em `docs/INTEGRACOES.md`.
+- **Núcleo animado:** respira e flutua, com estados distintos (aguardando, ouvindo, processando/pensando, executando, armazenando, falando, confirmação, erro, offline). No app reflete o estado real (pensando enquanto responde; "armazenando" só quando a memória foi salva). No site há uma prévia ilustrativa dos estados e entrada suave das seções. Respeita "reduzir movimento". Paleta intacta.
+- **Correções achadas no teste de navegador:** chave Pix extraída de frases naturais ("minha chave Pix é …") e validada; "gere um Pix" não cai mais em pagamento; "mande mensagem para X dizendo Y" separa destinatário e texto.
+- Testes: integrations 41/41, freechat 21/21, whatsapp 21/21, ai 24/24, sync 40/40 e demais suítes verdes; build real do Next; navegador (Chromium) com Anthropic/Spotify simulados.

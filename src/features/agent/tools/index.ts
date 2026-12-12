@@ -6,7 +6,10 @@ import { notificationsRead } from "./notifications";
 import { createReminder, deleteReminder, updateReminder } from "./reminders";
 import { createTask, deleteTask, listTasks, updateTask } from "./tasks";
 import { addExpense, addIncome, financeSummary } from "./finance";
-import { emailSend, messageSend, paymentExecute, webSearch } from "./unavailable";
+import { emailSend, paymentExecute, webSearch } from "./unavailable";
+import { messageSend } from "./messaging";
+import { pixCharge } from "./pix";
+import { spotifyNext, spotifyNowPlayingTool, spotifyPause, spotifyPlayTool, spotifyPrevious } from "./spotify";
 
 /** Para adicionar uma função nova, crie a ferramenta e registre-a aqui. */
 const ALL_TOOLS: ToolDefinition[] = [
@@ -35,6 +38,12 @@ const ALL_TOOLS: ToolDefinition[] = [
   emailSend,
   messageSend,
   paymentExecute,
+  pixCharge,
+  spotifyPlayTool,
+  spotifyPause,
+  spotifyNext,
+  spotifyPrevious,
+  spotifyNowPlayingTool,
 ];
 
 export const toolRegistry: Record<string, ToolDefinition> = Object.fromEntries(ALL_TOOLS.map((t) => [t.name, t]));

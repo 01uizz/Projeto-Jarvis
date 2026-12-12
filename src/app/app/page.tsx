@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/Providers";
-import { Loading, ErrorState } from "@/components/ui";
+import { Loading, ErrorState, useToast } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import type { IconName } from "@/components/ui/icons";
 import { CoreOrb } from "@/features/voice/CoreOrb";
+import { useOrbOverride } from "@/features/voice/orbBus";
 import { VoiceMode } from "@/features/voice/VoiceMode";
+import { spotifyFinish } from "@/integrations/spotify";
 import { AgendaView } from "@/features/calendar/AgendaView";
 import { ChatView } from "@/features/chat/ChatView";
 import { DashboardView } from "@/features/dashboard/DashboardView";
@@ -48,16 +50,31 @@ function Shell() {
   // O chat é a interface principal; o painel é um toque abaixo. Cada aba recarrega seus dados reais ao abrir.
   const { syncStatus } = useAuth();
   const [tab, setTab] = useState<TabId>("chat");
+  const orbOverride = useOrbOverride();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [chatKey, setChatKey] = useState(0); // recarrega o chat depois da conversa por voz (as falas ficam no histórico)
   useDueReminders();
+  const toast = useToast();
+  // Volta do login oficial do Spotify (?code=…&state=…): conclui a conexão e limpa o endereço.
+  useEffect(() => {
+    const q = window.location.search;
+    if (!q.includes("state=")) return;
+    const params = new URLSearchParams(q);
+    if (!params.get("code") && !params.get("error")) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (params.get("error")) return void toast("Conexão com o Spotify cancelada ou recusada.", "error");
+    spotifyFinish(q)
+      .then((ok) => toast(ok ? "Spotify conectado. Já pode pedir músicas pelo chat." : "Não consegui validar a resposta do Spotify. Tente conectar de novo.", ok ? "success" : "error"))
+      .catch((e) => toast(e instanceof Error ? e.message : "Não consegui conectar o Spotify.", "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const online = syncStatus.state !== "offline";
   const syncText = syncStatus.state === "offline" ? "Offline: alterações ficam na fila" : syncStatus.pending > 0 ? `${syncStatus.pending} para sincronizar` : "Tudo salvo";
   return (
     <div className="app-shell">
       <aside className="app-sidebar w-64 shrink-0 flex-col border-r border-border bg-background-2/70 p-3" aria-label="Navegação lateral">
         <div className="flex items-center gap-3 px-2 pb-5 pt-2">
-          <CoreOrb state={online ? "idle" : "offline"} onClick={() => setVoiceOpen(true)} label="Falar com o JARVIS" size={30} />
+          <CoreOrb state={online ? (orbOverride ?? "idle") : "offline"} onClick={() => setVoiceOpen(true)} label="Falar com o JARVIS" size={30} />
           <span className="text-[15px] font-semibold">JARVIS</span>
         </div>
         <nav className="flex flex-col gap-0.5" aria-label="Seções">

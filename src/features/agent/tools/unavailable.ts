@@ -37,21 +37,6 @@ export const emailSend: ToolDefinition = {
   },
 };
 
-export const messageSend: ToolDefinition = {
-  name: "message_send",
-  description: "Envia uma mensagem (WhatsApp ou similar).",
-  parameters: { to: "string", body: "string" },
-  permission: "messaging",
-  risk: "high",
-  requiresConfirmation: true,
-  implemented: false,
-  unavailableReason: `${NOT_CONNECTED} Nenhuma mensagem foi enviada.`,
-  describe: (p) => `Enviar mensagem para ${String(p.to ?? "?")}`,
-  async execute() {
-    return { ok: false, status: "unavailable", message: NOT_CONNECTED };
-  },
-};
-
 export const paymentExecute: ToolDefinition = {
   name: "payment_execute",
   description: "Executa um pagamento. Exigiria autenticação, permissão, confirmação explícita e registro.",
