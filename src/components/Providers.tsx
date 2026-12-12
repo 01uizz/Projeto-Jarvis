@@ -28,7 +28,7 @@ interface AuthState {
   dbError: string | null;
   syncStatus: SyncStatus;
   signIn: (identifier: string, password: string) => Promise<void>;
-  signUp: (input: { username: string; email?: string; password: string; display_name?: string }) => Promise<void>;
+  signUp: (input: { username?: string; email?: string; password: string; display_name?: string }) => Promise<void>;
   signOut: () => Promise<void>;
   changePassword: (current: string, next: string) => Promise<void>;
   syncNow: () => Promise<void>;
@@ -200,7 +200,7 @@ export function Providers({ children }: { children: ReactNode }) {
     setSession(s);
   }, []);
   const signIn = useCallback(async (identifier: string, password: string) => begin(await login(identifier, password)), [begin]);
-  const signUp = useCallback(async (input: { username: string; email?: string; password: string; display_name?: string }) => begin(await register(input)), [begin]);
+  const signUp = useCallback(async (input: { username?: string; email?: string; password: string; display_name?: string }) => begin(await register(input)), [begin]);
   const signOut = useCallback(async () => {
     const s = loadSession();
     if (s) await logout(s);

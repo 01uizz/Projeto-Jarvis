@@ -110,3 +110,9 @@ Estado: **Corrigido e testado em Chromium real** (build de produção do Next ro
 - Visual: paleta JARVIS mantida (azul-noite/ciano, núcleo luminoso). Tipografia única (Inter), hierarquia e espaçamentos consistentes, ícones de linha (sem emojis na navegação, chat e início), menu lateral discreto, chat centralizado com composer em pílula, sugestões clicáveis, painel do agente (telas largas) com atividade real da conversa. Verificado em build real + Chromium (celular e desktop).
 - Não iniciado: conversas agrupadas em projetos (exige coluna/tabela de projetos e sincronização) e painel de artefatos.
 - APK: workflow `.github/workflows/android.yml` roda no push da branch (e manualmente), compila, assina e grava `public/downloads/jarvis.apk` + `latest.json`; a página /download só mostra o botão se o arquivo existir. Estado: aguardando a primeira execução do Action. Sem keystore nos Secrets a assinatura é temporária (não atualiza por cima de versões anteriores). Sem `JARVIS_APP_URL` o APK abre a URL de produção atual.
+
+## Passo 11: correção do "Erro 404" e entrada simplificada (Concluído e testado no Chromium)
+- Causa do 404: endereço de servidor residual salvo no navegador (de quando a tela pedia servidor); o app tentava criar a conta nesse endereço (que não é um servidor JARVIS) e mostrava só "Erro 404". Reproduzido e corrigido.
+- Correções: endereço igual à origem do app é descartado; qualquer servidor informado passa por `/health` antes de ser usado; mensagens claras; botão "Usar só neste aparelho (sem servidor)"; Avançado abre sozinho quando há servidor salvo.
+- Entrada simplificada (modo local): cadastro só com Nome + senha (mín. 6, sem medidor/confirmação), sem e-mail e sem username; identificador interno automático; login pelo nome. Com servidor configurado o cadastro continua exigindo username.
+- Testes: localauth 17/17; fluxo no navegador (criar → tarefa → sair → entrar → tarefa continua → recarregar).

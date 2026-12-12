@@ -45,8 +45,17 @@ const publicUser = ({ id, username, email, display_name }: Account): LocalUser =
 const norm = (s: string) => s.trim().toLowerCase();
 const same = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
 
-export async function localRegister(input: { username: string; email?: string; password: string; display_name?: string }): Promise<LocalUser> {
-  const username = norm(input.username);
+/** Identificador interno automático (a pessoa não precisa criar username): nome sem acentos + sufixo aleatório. */
+function genUsername(name: string, taken: Set<string>): string {
+  const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "usuario";
+  for (;;) {
+    const u = `${base}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;
+    if (!taken.has(u)) return u;
+  }
+}
+
+export async function localRegister(input: { username?: string; email?: string; password: string; display_name?: string }): Promise<LocalUser> {
+  const username = input.username?.trim() ? norm(input.username) : genUsername(input.display_name ?? "", new Set(readAll().map((a) => a.username)));
   const email = input.email?.trim() ? norm(input.email) : null;
   const all = readAll();
   if (all.some((a) => a.username === username)) throw new LocalAuthError("Esse username já está em uso neste aparelho.", "username_taken");
@@ -59,15 +68,18 @@ export async function localRegister(input: { username: string; email?: string; p
 
 export async function localLogin(identifier: string, password: string): Promise<LocalUser> {
   const id = norm(identifier);
-  const acc = readAll().find((a) => a.username === id || (a.email !== null && a.email === id));
-  // Mesma resposta para usuário inexistente e senha errada.
-  const bad = new LocalAuthError("Usuário ou senha incorretos.", "invalid_credentials");
-  if (!acc) {
+  // Entra pelo nome de exibição (como nas outras IAs), pelo e-mail opcional ou pelo identificador interno. Nomes repetidos: vale quem tiver a senha.
+  const candidates = readAll().filter((a) => a.username === id || (a.email !== null && a.email === id) || (a.display_name !== null && norm(a.display_name) === id));
+  // Mesma resposta para conta inexistente e senha errada.
+  const bad = new LocalAuthError("Nome ou senha incorretos.", "invalid_credentials");
+  if (candidates.length === 0) {
     await derive(password, new Uint8Array(16), ITER).catch(() => undefined);
     throw bad;
   }
-  if (!same(await derive(password, unhex(acc.salt), acc.iterations), acc.hash)) throw bad;
-  return publicUser(acc);
+  for (const acc of candidates) {
+    if (same(await derive(password, unhex(acc.salt), acc.iterations), acc.hash)) return publicUser(acc);
+  }
+  throw bad;
 }
 
 export async function localChangePassword(userId: string, current: string, next: string): Promise<void> {

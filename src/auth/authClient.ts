@@ -57,7 +57,10 @@ async function post<T>(path: string, body: unknown, token?: string): Promise<T> 
     throw new AuthError("Não consegui falar com o servidor JARVIS. Verifique a internet e o endereço do servidor.", "offline", true);
   }
   const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string } & T;
-  if (!res.ok) throw new AuthError(json.error ?? `Erro ${res.status}`, json.code ?? "error");
+  if (!res.ok) {
+    const notFound = res.status === 404 && !json.error;
+    throw new AuthError(json.error ?? (notFound ? "O endereço do servidor não é um servidor JARVIS (erro 404). Apague o servidor em Avançado para usar só neste aparelho." : `Erro ${res.status}`), json.code ?? "error");
+  }
   return json;
 }
 
@@ -78,8 +81,9 @@ const wrapLocal = async <T,>(fn: () => Promise<T>): Promise<T> => {
 /** Sem servidor configurado, o app funciona com conta local (só neste aparelho). */
 export const hasServer = (): boolean => Boolean(getServerUrl());
 
-export async function register(input: { username: string; email?: string; password: string; display_name?: string }): Promise<StoredSession> {
+export async function register(input: { username?: string; email?: string; password: string; display_name?: string }): Promise<StoredSession> {
   if (!hasServer()) return localSession(await wrapLocal(() => localRegister(input)));
+  if (!input.username) throw new AuthError("Informe um username para criar conta no servidor.", "username_required");
   return toSession(await post<AuthResponse>("/auth/register", { ...input, device: device() }));
 }
 export async function login(identifier: string, password: string): Promise<StoredSession> {

@@ -23,6 +23,14 @@ const rejects = async (f: () => Promise<unknown>, code: string) => { try { await
   await localChangePassword(u.id, "Senha#Forte123", "Nova#Senha123");
   ok(await rejects(() => localLogin("luiz.teste", "Senha#Forte123"), "invalid_credentials"), "senha antiga deixa de valer");
   ok((await localLogin("luiz.teste", "Nova#Senha123")).id === u.id, "senha nova vale e o id é o mesmo");
+  // Conta só com nome (sem username/e-mail): identificador interno automático, login pelo nome.
+  const n1 = await localRegister({ password: "abc123", display_name: "Luiz Antônio" });
+  ok(/^luizantonio-[0-9a-f]{6}$/.test(n1.username) && n1.email === null, "conta só com nome: username interno automático");
+  ok((await localLogin("luiz antônio", "abc123")).id === n1.id, "login pelo nome (sem diferenciar maiúsculas)");
+  const n2 = await localRegister({ password: "outra99", display_name: "Luiz Antônio" });
+  ok(n2.id !== n1.id && n2.username !== n1.username, "mesmo nome em outra conta: identificadores distintos");
+  ok((await localLogin("Luiz Antônio", "outra99")).id === n2.id && (await localLogin("Luiz Antônio", "abc123")).id === n1.id, "nomes iguais: vale quem tem a senha");
+  ok(await rejects(() => localLogin("Luiz Antônio", "errada"), "invalid_credentials"), "nome certo e senha errada recusados");
   console.log(`\n${pass}/${pass + fail} verificações passaram`);
   process.exit(fail ? 1 : 0);
 })();

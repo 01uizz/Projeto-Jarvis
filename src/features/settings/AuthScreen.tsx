@@ -7,7 +7,7 @@ import { Button, Card, Input } from "@/components/ui";
 import { useAuth } from "@/components/Providers";
 import { friendlyError } from "@/lib/errors";
 import { evaluatePassword, isValidUsername, normalizeUsername, USERNAME_RULES } from "@/lib/password";
-import { getServerUrl, isValidServerUrl, setServerUrl } from "@/auth/serverConfig";
+import { checkServer, getServerUrl, isValidServerUrl, setServerUrl } from "@/auth/serverConfig";
 import { usernameAvailable } from "@/auth/authClient";
 
 type Mode = "login" | "signup";
@@ -50,6 +50,7 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
+  const serverMode = Boolean(server.trim()); // sem servidor (padrão): só nome + senha; o identificador interno é automático
   const strength = evaluatePassword(password);
 
   const switchMode = (m: Mode) => {
@@ -58,6 +59,11 @@ export function AuthScreen() {
   };
 
   const validateSignup = (): string | null => {
+    if (!serverMode) {
+      if (!displayName.trim()) return "Digite o seu nome.";
+      if (password.length < 6) return "A senha precisa ter pelo menos 6 caracteres.";
+      return null;
+    }
     const u = normalizeUsername(username);
     if (!isValidUsername(u)) return `Username inválido. ${USERNAME_RULES}`;
     if (u.includes("@")) return "O username não é o e-mail. Escolha um nome de usuário curto, como joao.silva.";
@@ -81,6 +87,19 @@ export function AuthScreen() {
         setMessage({ text: "O endereço do servidor em Avançado não é válido (use https://...). Deixe em branco para usar sem servidor.", error: true });
         return;
       }
+      if (server.trim()) {
+        const check = await checkServer(server);
+        if (check !== "ok") {
+          setMessage({
+            text:
+              check === "unreachable"
+                ? `Não consegui falar com o servidor ${server.trim()}. Verifique o endereço e a internet, ou apague o servidor em Avançado para usar só neste aparelho.`
+                : `O endereço ${server.trim()} não é um servidor JARVIS (resposta inválida ou erro 404). Apague o servidor em Avançado para usar só neste aparelho.`,
+            error: true,
+          });
+          return;
+        }
+      }
       setServerUrl(server);
       if (mode === "login") {
         await signIn(identifier.trim(), password);
@@ -95,12 +114,16 @@ export function AuthScreen() {
           setMessage({ text: problem, error: true });
           return;
         }
-        const u = normalizeUsername(username);
-        if ((await usernameTaken(u)) === true) {
-          setMessage({ text: "Esse username já está em uso. Escolha outro.", error: true });
-          return;
+        if (!serverMode) {
+          await signUp({ password, display_name: displayName.trim() });
+        } else {
+          const u = normalizeUsername(username);
+          if ((await usernameTaken(u)) === true) {
+            setMessage({ text: "Esse username já está em uso. Escolha outro.", error: true });
+            return;
+          }
+          await signUp({ username: u, email: email.trim() || undefined, password, display_name: displayName.trim() || undefined });
         }
-        await signUp({ username: u, email: email.trim() || undefined, password, display_name: displayName.trim() || undefined });
       }
     } catch (err) {
       const text = friendlyError(err);
@@ -123,23 +146,18 @@ export function AuthScreen() {
           <p className="mt-1 text-sm text-muted">Seu assistente pessoal</p>
         </div>
         <Card>
-          <form onSubmit={submit} className="space-y-4" noValidate={mode === "signup"}>
+          <form onSubmit={submit} className="space-y-4" noValidate>
             <h2 className="font-medium">{title}</h2>
             {mode === "login" ? (
-              <Input label="Usuário ou e-mail" autoComplete="username" autoCapitalize="none" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              <Input label={serverMode ? "Usuário ou e-mail" : "Nome"} autoComplete="username" autoCapitalize="none" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
             ) : null}
-            {mode === "signup" ? (
+            {mode === "signup" && !serverMode ? (
+              <Input label="Seu nome" autoComplete="name" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Luiz" />
+            ) : null}
+            {mode === "signup" && serverMode ? (
               <>
                 <Input label="E-mail (opcional)" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <Input
-                  label="Username"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="joao.silva"
-                />
+                <Input label="Username" autoComplete="username" autoCapitalize="none" required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="joao.silva" />
                 <p className="-mt-2 text-xs text-muted">{USERNAME_RULES} Não é o seu e-mail.</p>
                 <Input label="Nome de exibição (opcional)" autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </>
@@ -150,12 +168,12 @@ export function AuthScreen() {
                 type="password"
                 autoComplete={mode === "login" ? "current-password" : "new-password"}
                 required
-                minLength={mode === "signup" ? 8 : 6}
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             )}
-            {mode === "signup" ? (
+            {mode === "signup" && serverMode ? (
               <>
                 <PasswordMeter password={password} />
                 <Input label="Confirmar senha" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
@@ -170,10 +188,15 @@ export function AuthScreen() {
             <Button type="submit" className="w-full" loading={busy}>
               {title}
             </Button>
-            <details className="text-sm">
+            <details className="text-sm" open={Boolean(server.trim())}>
               <summary className="min-h-9 cursor-pointer text-muted">Avançado</summary>
               <div className="space-y-2 pt-2">
                 <Input label="Servidor JARVIS (opcional)" type="url" autoCapitalize="none" inputMode="url" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://jarvis.seudominio.com" />
+                {server.trim() ? (
+                  <Button type="button" variant="secondary" size="sm" onClick={() => { setServer(""); setServerUrl(""); setMessage(null); }}>
+                    Usar só neste aparelho (sem servidor)
+                  </Button>
+                ) : null}
                 <p className="text-xs text-muted">Em branco, a conta fica só neste aparelho e não sincroniza. Com um servidor, as contas e a sincronização entre aparelhos passam por ele.</p>
               </div>
             </details>
