@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { DatabaseSync } from "node:sqlite";
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 import { COMMON_COLUMNS, SYNC_TABLES } from "../src/data/schema";
-import { handleInbound, normalizePhone, parseInbound, sendText, verifyChallenge, verifySignature } from "./connectors/whatsapp";
+import { checkCredentials, handleInbound, normalizePhone, parseInbound, sendText, validateSettings, verifyChallenge, verifySignature } from "./connectors/whatsapp";
 import type { WhatsAppConfig } from "./connectors/whatsapp";
 
 export interface ServerOptions {
@@ -20,6 +20,8 @@ export interface ServerOptions {
   aiComplete?: (system: string, user: string) => Promise<string>;
   /** WhatsApp Business Cloud API (Meta). Sem isso, as rotas do WhatsApp respondem 501. */
   whatsapp?: WhatsAppConfig;
+  /** Usuário dono do servidor (único que pode usar o WhatsApp). Sem isso, vale o primeiro usuário cadastrado. */
+  ownerUsername?: string;
   /** Para testes: substitui o fetch usado para falar com a Meta. */
   fetchFn?: typeof fetch;
 }
@@ -39,6 +41,8 @@ CREATE TABLE IF NOT EXISTS login_failures (key TEXT NOT NULL, at INTEGER NOT NUL
 CREATE INDEX IF NOT EXISTS login_failures_key ON login_failures (key, at);
 CREATE TABLE IF NOT EXISTS wa_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS wa_replies (sender TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS wa_settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wa_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, sender TEXT NOT NULL, replied INTEGER NOT NULL, reason TEXT NOT NULL, reply_text TEXT);
 `;
 
 class HttpError extends Error {
@@ -204,13 +208,35 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
       req.on("error", reject);
     });
   const send = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS" });
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS" });
     res.end(JSON.stringify(body));
   };
 
   const failuresKey = (id: string) => `login:${id.toLowerCase()}`;
   const recentFailures = (key: string) => Number((db.prepare("SELECT COUNT(*) AS n FROM login_failures WHERE key = ? AND at > ?").get(key, clock() - 15 * 60_000) as { n: number }).n);
 
+  /** O WhatsApp pertence a UMA pessoa: o dono do servidor. Outros usuários cadastrados não enviam nem mudam nada. */
+  const isOwner = (uid: string) => {
+    if (opts.ownerUsername) return !!db.prepare("SELECT 1 FROM users WHERE id = ? AND username_lower = ?").get(uid, opts.ownerUsername.toLowerCase());
+    const first = db.prepare("SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1").get() as { id: string } | undefined;
+    return first?.id === uid;
+  };
+  const requireOwner = (uid: string) => {
+    if (!isOwner(uid)) throw new HttpError(403, "Só o dono do servidor pode usar o WhatsApp.", "not_owner");
+  };
+  /** Configuração efetiva: o que o dono salvou pelo app vale mais que as variáveis de ambiente. */
+  const effectiveWa = (): WhatsAppConfig | undefined => {
+    const base = opts.whatsapp;
+    if (!base) return undefined;
+    const row = db.prepare("SELECT v FROM wa_settings WHERE k = 'auto_reply'").get() as { v: string } | undefined;
+    if (!row) return base;
+    try {
+      const s = JSON.parse(row.v) as { enabled: boolean; allowed: string[]; ownerName: string; maxPerHour: number };
+      return { ...base, autoReply: { enabled: s.enabled, allowed: s.allowed, ownerName: s.ownerName, maxPerHour: s.maxPerHour } };
+    } catch {
+      return base;
+    }
+  };
   const recentAi = (key: string) => Number((db.prepare("SELECT COUNT(*) AS n FROM login_failures WHERE key = ? AND at > ?").get(key, clock() - 60_000) as { n: number }).n);
 
   async function route(req: IncomingMessage, res: ServerResponse) {
@@ -242,7 +268,7 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
       return void res.end(ch);
     }
     if (path === "/webhooks/whatsapp" && m === "POST") {
-      const wa = opts.whatsapp;
+      const wa = effectiveWa();
       if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
       const chunks: Buffer[] = [];
       let size = 0;
@@ -270,7 +296,11 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
             repliesLastHour: (from) => Number((db.prepare("SELECT COUNT(*) AS n FROM wa_replies WHERE sender = ? AND at > ?").get(from, clock() - 3_600_000) as { n: number }).n),
             logReply: (from) => void db.prepare("INSERT INTO wa_replies (sender, at) VALUES (?,?)").run(from, clock()),
           });
-          results.push({ id: msg.id, ...r });
+          results.push({ id: msg.id, replied: r.replied, reason: r.reason });
+          if (r.reason !== "auto_reply_off" && r.reason !== "duplicate") {
+            db.prepare("INSERT INTO wa_log (at, sender, replied, reason, reply_text) VALUES (?,?,?,?,?)").run(clock(), normalizePhone(msg.from) ?? msg.from, r.replied ? 1 : 0, r.reason, r.text ?? null);
+            db.prepare("DELETE FROM wa_log WHERE id <= (SELECT MAX(id) FROM wa_log) - 500").run();
+          }
         } catch (e) {
           console.error("whatsapp: falha ao tratar mensagem", e);
           results.push({ id: msg.id, replied: false, reason: "error" });
@@ -389,11 +419,40 @@ export function createJarvisServer(opts: ServerOptions): JarvisServer {
       return;
     }
     if (path === "/connectors/status" && m === "GET") {
-      const wa = opts.whatsapp;
-      return send(res, 200, { ai: !!opts.aiComplete, whatsapp: { configured: !!wa, autoReply: !!wa?.autoReply?.enabled } });
+      const wa = effectiveWa();
+      const owner = isOwner(auth.uid);
+      return send(res, 200, { ai: !!opts.aiComplete, whatsapp: { configured: !!wa && owner, owner, autoReply: !!wa?.autoReply?.enabled && owner } });
+    }
+    if (path === "/connectors/whatsapp/settings" && m === "GET") {
+      requireOwner(auth.uid);
+      const wa = effectiveWa();
+      if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      const ar = wa.autoReply;
+      return send(res, 200, { settings: { enabled: !!ar?.enabled, allowed: ar?.allowed ?? [], ownerName: ar?.ownerName ?? "", maxPerHour: ar?.maxPerHour ?? 6 }, aiAvailable: !!opts.aiComplete, webhookPath: "/webhooks/whatsapp" });
+    }
+    if (path === "/connectors/whatsapp/settings" && m === "PUT") {
+      requireOwner(auth.uid);
+      if (!opts.whatsapp) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      const b = await readJson(req, 20_000);
+      let settings;
+      try { settings = validateSettings(b); } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : "Configuração inválida.", "bad_settings"); }
+      if (settings.enabled && !opts.aiComplete) throw new HttpError(409, "A resposta automática precisa da IA no servidor (variável ANTHROPIC_API_KEY).", "no_ai");
+      db.prepare("INSERT INTO wa_settings (k, v) VALUES ('auto_reply', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(JSON.stringify(settings));
+      return send(res, 200, { settings });
+    }
+    if (path === "/connectors/whatsapp/test" && m === "POST") {
+      requireOwner(auth.uid);
+      const wa = effectiveWa();
+      if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
+      return send(res, 200, await checkCredentials(wa, opts.fetchFn ?? fetch));
+    }
+    if (path === "/connectors/whatsapp/log" && m === "GET") {
+      requireOwner(auth.uid);
+      return send(res, 200, { log: db.prepare("SELECT at, sender, replied, reason, reply_text FROM wa_log ORDER BY id DESC LIMIT 40").all() });
     }
     if (path === "/connectors/whatsapp/send" && m === "POST") {
-      const wa = opts.whatsapp;
+      requireOwner(auth.uid);
+      const wa = effectiveWa();
       if (!wa) throw new HttpError(501, "WhatsApp não configurado neste servidor.", "wa_not_configured");
       const b = await readJson(req, 20_000);
       const to = normalizePhone(String(b.to ?? ""));

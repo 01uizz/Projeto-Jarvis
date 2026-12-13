@@ -3,7 +3,7 @@ import type { LlmClient } from "./plan";
 /** Ollama no computador (HTTP local). Funciona offline. Não existe equivalente local no Android nesta versão. */
 export class OllamaClient implements LlmClient {
   id = "ollama";
-  constructor(private baseUrl = "http://127.0.0.1:11434", private model = "llama3.1", private fetchFn: typeof fetch = fetch, private timeoutMs = 60_000) {}
+  constructor(private baseUrl = "http://127.0.0.1:11434", private model = "llama3.1", private fetchFn: typeof fetch = (i, n) => fetch(i, n), private timeoutMs = 60_000) {}
 
   async available(): Promise<boolean> {
     try {

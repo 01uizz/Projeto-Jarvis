@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Badge, Button, ErrorState, Loading } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
+import { useOrbOverride } from "@/features/voice/orbBus";
+import { CORE_STATE_LABEL } from "@/voice/types";
+import { PIX_RE, PixCard, isValidPixCode } from "./PixCard";
 import { CoreOrb } from "@/features/voice/CoreOrb";
 import { useVoice } from "@/hooks/useVoice";
 import { speak, speechAvailable, stopSpeaking } from "@/services/voice";
@@ -33,6 +36,16 @@ function linkify(text: string): React.ReactNode[] {
   );
 }
 
+/** Texto do assistente: links clicáveis e cobrança Pix válida em cartão (copiar + QR). */
+function renderContent(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  text.split(PIX_RE).forEach((part, i) => {
+    if (i % 2 === 1 && isValidPixCode(part)) out.push(<PixCard key={`pix${i}`} code={part} />);
+    else out.push(<span key={`t${i}`}>{linkify(part)}</span>);
+  });
+  return out;
+}
+
 function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve: (m: ChatMessage, approve: boolean) => void; busy: boolean }) {
   const mine = message.role === "user";
   const actions = message.metadata?.actions ?? [];
@@ -52,7 +65,7 @@ function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve:
         </span>
       </span>
       <div className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px] leading-7">
-        {linkify(message.content)}
+        {renderContent(message.content)}
         {actions.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {actions.map((a, i) => (
@@ -88,13 +101,14 @@ const SUGGESTIONS = [
 function AgentPanel({ messages, sending }: { messages: ChatMessage[]; sending: boolean }) {
   const actions = messages.flatMap((m) => (m.role === "assistant" ? m.metadata?.actions ?? [] : [])).slice(-8).reverse();
   const pending = messages.filter((m) => m.metadata?.confirmation?.status === "pending").length;
+  const orb = useOrbOverride();
   return (
     <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-background-2/50 p-4 xl:flex" aria-label="Painel do agente">
       <div>
         <h2 className="text-xs font-medium uppercase text-muted">Agente</h2>
         <p className="mt-2 flex items-center gap-2 text-sm">
           <span className={`h-2 w-2 rounded-full ${sending ? "bg-accent anim-pulse" : "bg-success"}`} aria-hidden />
-          {sending ? "Trabalhando…" : "Pronto"}
+          {orb && orb !== "thinking" ? CORE_STATE_LABEL[orb] : sending ? "Trabalhando…" : "Pronto"}
         </p>
         {pending > 0 ? <p className="mt-1 text-xs text-accent">{pending} aguardando confirmação</p> : null}
       </div>

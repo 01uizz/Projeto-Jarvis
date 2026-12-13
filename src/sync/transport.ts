@@ -21,7 +21,7 @@ export interface TokenStore {
 }
 
 export class HttpTransport implements SyncTransport {
-  constructor(private baseUrl: string, private tokens: TokenStore, private fetchFn: typeof fetch = fetch) {}
+  constructor(private baseUrl: string, private tokens: TokenStore, private fetchFn: typeof fetch = (i, n) => fetch(i, n)) {}
 
   private async call(method: string, path: string, body?: unknown, retry = true): Promise<any> {
     const t = this.tokens.get();

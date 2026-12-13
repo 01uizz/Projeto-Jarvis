@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CoreOrb } from "@/features/voice/CoreOrb";
 import { CORE_STATE_LABEL } from "@/voice/types";
 import type { CoreState } from "@/voice/types";
@@ -17,10 +17,22 @@ export function OrbShowcase({ size = 168, compact = false }: { size?: number; co
     return () => clearInterval(t);
   }, [auto]);
   const state = DEMO[i];
+  const stage = useRef<HTMLDivElement>(null);
+  // o brilho do núcleo acompanha o dedo/mouse (efeito sutil de profundidade)
+  const look = (e: React.PointerEvent) => {
+    const el = stage.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
+    const y = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2)));
+    el.style.setProperty("--px", x.toFixed(2));
+    el.style.setProperty("--py", y.toFixed(2));
+  };
+  const rest = () => { stage.current?.style.setProperty("--px", "0"); stage.current?.style.setProperty("--py", "0"); };
   return (
     <div className="flex flex-col items-center gap-4" aria-label="Prévia dos estados do núcleo do JARVIS">
-      <div className="grid place-items-center" style={{ width: size * 1.7, height: size * 1.7 }}>
-        <CoreOrb state={state} size={size} label={`Núcleo do JARVIS: ${CORE_STATE_LABEL[state]}`} />
+      <div ref={stage} onPointerMove={look} onPointerLeave={rest} className="orb-stage grid place-items-center" style={{ width: size * 1.7, height: size * 1.7 }}>
+        <CoreOrb state={state} size={size} onClick={() => { setAuto(false); setI((v) => (v + 1) % DEMO.length); }} label={`Núcleo do JARVIS: ${CORE_STATE_LABEL[state]}. Toque para ver o próximo estado.`} />
       </div>
       <p className="text-sm font-medium text-accent" aria-live="polite">{CORE_STATE_LABEL[state]}</p>
       {compact ? null : (

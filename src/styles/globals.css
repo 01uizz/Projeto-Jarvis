@@ -176,8 +176,12 @@ h1, h2, h3, .font-display { font-family: var(--font-inter), ui-sans-serif, syste
 @keyframes orb-store { 0%, 55% { transform: scale(1); filter: saturate(1) brightness(1); } 75% { transform: scale(1.09); filter: saturate(1.25) brightness(1.3); } 100% { transform: scale(1); filter: saturate(1) brightness(1); } }
 @keyframes orb-speak { 0%, 100% { transform: scale(1); } 20% { transform: scale(1.06); } 45% { transform: scale(0.97); } 70% { transform: scale(1.04); } }
 @keyframes orb-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-4%); } 40% { transform: translateX(4%); } 60% { transform: translateX(-3%); } 80% { transform: translateX(2%); } }
+.orb-stage { --px: 0; --py: 0; }
+.orb-stage .core-orb__sheen { translate: calc(var(--px) * 7%) calc(var(--py) * 7%); transition: translate 0.35s ease-out; }
+.orb-stage .core-orb__body { translate: calc(var(--px) * var(--orb-size) * 0.025) calc(var(--py) * var(--orb-size) * 0.025); transition: translate 0.5s ease-out; }
 .core-orb--still *, .core-orb--still { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
+  .orb-stage .core-orb__sheen, .orb-stage .core-orb__body { translate: none; transition: none; }
   .core-orb *, .core-orb__core, .core-orb__body { animation: none !important; }
   .core-orb[data-state="listening"] .core-orb__ring, .core-orb[data-state="storing"] .core-orb__ring { opacity: 0.6; }
   .core-orb[data-state="thinking"] .core-orb__orbit, .core-orb[data-state="processing"] .core-orb__orbit, .core-orb[data-state="executing"] .core-orb__orbit, .core-orb[data-state="storing"] .core-orb__orbit { opacity: 1; }

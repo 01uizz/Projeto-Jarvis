@@ -88,7 +88,7 @@ export interface InboundDeps {
   logReply: (from: string) => void;
 }
 
-export type InboundResult = { replied: boolean; reason: string };
+export type InboundResult = { replied: boolean; reason: string; text?: string };
 
 /** Decide e (se permitido) envia a resposta automática. Tudo que não é explicitamente permitido NÃO responde. */
 export async function handleInbound(cfg: WhatsAppConfig, msg: Inbound, deps: InboundDeps): Promise<InboundResult> {
@@ -108,5 +108,48 @@ export async function handleInbound(cfg: WhatsAppConfig, msg: Inbound, deps: Inb
   if (!text) return { replied: false, reason: "empty" };
   await deps.send(from, `${text}\n\n— Assistente JARVIS de ${ar.ownerName}`);
   deps.logReply(from);
-  return { replied: true, reason: "ok" };
+  return { replied: true, reason: "ok", text };
+}
+
+export interface WaSettings {
+  enabled: boolean;
+  allowed: string[];
+  ownerName: string;
+  maxPerHour: number;
+}
+
+/** Valida as configurações enviadas pelo app. Números são normalizados (DDI+DDD+número) e repetidos são removidos. */
+export function validateSettings(b: any): WaSettings {
+  if (!b || typeof b !== "object") throw new Error("Configuração inválida.");
+  const ownerName = String(b.ownerName ?? "").trim().slice(0, 60);
+  if (!ownerName) throw new Error("Informe o seu nome (aparece no rodapé das respostas).");
+  const list = Array.isArray(b.allowed) ? b.allowed : [];
+  if (list.length > 50) throw new Error("No máximo 50 números autorizados.");
+  const allowed: string[] = [];
+  for (const raw of list) {
+    const n = normalizePhone(String(raw));
+    if (!n) throw new Error(`Número inválido: “${String(raw).slice(0, 30)}”. Use DDD + número, ex.: 11 98888-7777.`);
+    if (!allowed.includes(n)) allowed.push(n);
+  }
+  const maxPerHour = Math.round(Number(b.maxPerHour ?? 6));
+  if (!(maxPerHour >= 1 && maxPerHour <= 30)) throw new Error("O limite por hora deve ficar entre 1 e 30.");
+  const enabled = b.enabled === true;
+  if (enabled && allowed.length === 0) throw new Error("Para ligar a resposta automática, autorize ao menos um número.");
+  return { enabled, allowed, ownerName, maxPerHour };
+}
+
+export type CredentialCheck = { ok: true; displayPhone?: string; verifiedName?: string; quality?: string } | { ok: false; message: string };
+
+/** Confere token + ID do número na API da Meta (só leitura, não envia nada). */
+export async function checkCredentials(cfg: WhatsAppConfig, fetchFn: typeof fetch = fetch): Promise<CredentialCheck> {
+  try {
+    const r = await fetchFn(`https://graph.facebook.com/${cfg.graphVersion ?? "v21.0"}/${encodeURIComponent(cfg.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating`, { headers: { authorization: `Bearer ${cfg.token}` } });
+    const j = (await r.json().catch(() => ({}))) as { display_phone_number?: string; verified_name?: string; quality_rating?: string; error?: { code?: number; message?: string } };
+    if (r.ok && j.display_phone_number) return { ok: true, displayPhone: j.display_phone_number, verifiedName: j.verified_name, quality: j.quality_rating };
+    if (r.status === 401 || j.error?.code === 190) return { ok: false, message: "A Meta recusou o token: ele é inválido ou expirou. Gere um token novo (de preferência permanente) e atualize no servidor." };
+    if (r.status === 404 || j.error?.code === 100) return { ok: false, message: "A Meta não encontrou esse ID de número. Confira o “Phone number ID” (não é o número de telefone)." };
+    return { ok: false, message: `A Meta respondeu com erro ${r.status}${j.error?.message ? `: ${j.error.message}` : ""}.` };
+  } catch {
+    return { ok: false, message: "Não consegui falar com a Meta. Verifique a internet do servidor." };
+  }
 }

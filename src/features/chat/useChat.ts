@@ -19,6 +19,7 @@ export function useChat() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const conversationId = useRef<string | null>(null);
+  const hasPending = useRef(false);
 
   const load = useCallback(async () => {
     if (!db || !user) return;
@@ -34,6 +35,13 @@ export function useChat() {
       setLoading(false);
     }
   }, [db, user]);
+
+  // Há uma ação esperando o "sim/não" do usuário: o núcleo mostra "aguardando confirmação".
+  useEffect(() => {
+    hasPending.current = messages.some((m) => m.role === "assistant" && m.metadata?.confirmation?.status === "pending");
+    if (hasPending.current) setOrbState("confirming");
+    else clearOrbIf("confirming");
+  }, [messages]);
 
   useEffect(() => {
     load();
@@ -95,6 +103,7 @@ export function useChat() {
         flashOrbState("error", 2200);
       } finally {
         clearOrbIf("thinking");
+        if (hasPending.current) setOrbState("confirming");
         setSending(false);
       }
     },

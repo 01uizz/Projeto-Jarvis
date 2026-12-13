@@ -1,6 +1,5 @@
 import type { ToolContext, ToolDefinition } from "@/features/agent/types";
-import { getServerUrl } from "@/auth/serverConfig";
-import { loadSession } from "@/auth/authClient";
+import { serverCall } from "@/integrations/serverApi";
 
 const PHONE = /\+?\d[\d\s().-]{8,}\d/;
 export const toDigits = (s: string) => s.replace(/\D/g, "");
@@ -25,17 +24,9 @@ export async function resolveRecipient(to: string, ctx: ToolContext): Promise<{ 
   return null;
 }
 
-async function serverStatus(): Promise<{ base: string; token: string } | null> {
-  const base = getServerUrl();
-  const s = loadSession();
-  if (!base || !s || s.local || !s.access) return null;
-  try {
-    const r = await fetch(`${base}/connectors/status`, { headers: { authorization: `Bearer ${s.access}` }, signal: AbortSignal.timeout(4000) });
-    const j = (await r.json()) as { whatsapp?: { configured?: boolean } };
-    return r.ok && j.whatsapp?.configured ? { base, token: s.access } : null;
-  } catch {
-    return null;
-  }
+async function whatsappReady(): Promise<boolean> {
+  const r = await serverCall<{ whatsapp?: { configured?: boolean } }>("GET", "/connectors/status");
+  return !!(r?.ok && r.json.whatsapp?.configured);
 }
 
 export const messageSend: ToolDefinition = {
@@ -53,16 +44,11 @@ export const messageSend: ToolDefinition = {
     const who = await resolveRecipient(String(p.to ?? ""), ctx);
     if (!who) return { ok: false, status: "error", message: `Não achei o número de “${String(p.to ?? "")}”. Diga o número com DDD ou peça: “guarde o contato ${String(p.to ?? "Fulano")}: WhatsApp 11 98888-7777”.` };
     const link = `https://wa.me/${who.phone}?text=${encodeURIComponent(body)}`;
-    const srv = await serverStatus();
-    if (srv) {
-      try {
-        const r = await fetch(`${srv.base}/connectors/whatsapp/send`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${srv.token}` }, body: JSON.stringify({ to: who.phone, text: body }) });
-        const j = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
-        if (r.ok && j.id) return { ok: true, status: "success", message: `Mensagem enviada pelo WhatsApp para ${who.label}.`, data: { id: j.id } };
-        return { ok: false, status: "error", message: `${j.error ?? "O WhatsApp recusou o envio."} Nada foi enviado. Se quiser, abra a conversa com a mensagem pronta: ${link}` };
-      } catch {
-        return { ok: false, status: "error", message: `Não consegui falar com o servidor. Nada foi enviado. Mensagem pronta no WhatsApp: ${link}` };
-      }
+    if (await whatsappReady()) {
+      const r = await serverCall<{ id?: string; error?: string }>("POST", "/connectors/whatsapp/send", { to: who.phone, text: body });
+      if (r?.ok && r.json.id) return { ok: true, status: "success", message: `Mensagem enviada pelo WhatsApp para ${who.label}.`, data: { id: r.json.id } };
+      if (r) return { ok: false, status: "error", message: `${r.json.error ?? "O WhatsApp recusou o envio."} Nada foi enviado. Se quiser, abra a conversa com a mensagem pronta: ${link}` };
+      return { ok: false, status: "error", message: `Não consegui falar com o servidor. Nada foi enviado. Mensagem pronta no WhatsApp: ${link}` };
     }
     return { ok: true, status: "success", message: `O WhatsApp Business ainda não está conectado, então NÃO enviei. Preparei a mensagem para ${who.label}: toque no link, o WhatsApp abre com o texto pronto e você toca em enviar.\n${link}` };
   },

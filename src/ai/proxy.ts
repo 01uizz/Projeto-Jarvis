@@ -5,7 +5,7 @@ import { loadSession } from "@/auth/authClient";
 /** IA online via servidor JARVIS (a chave do provedor fica no servidor, nunca no app). */
 export class ProxyClient implements LlmClient {
   id = "online-proxy";
-  constructor(private fetchFn: typeof fetch = fetch) {}
+  constructor(private fetchFn: typeof fetch = (i, n) => fetch(i, n)) {}
 
   async available(): Promise<boolean> {
     const base = getServerUrl();

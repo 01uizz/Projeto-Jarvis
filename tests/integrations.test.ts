@@ -9,6 +9,8 @@ import { buildPixCode, crc16, extractPixKey, isPixKey } from "../src/features/fi
 import { pixCharge } from "../src/features/agent/tools/pix";
 import { messageSend, normalizeBR, resolveRecipient } from "../src/features/agent/tools/messaging";
 import { challengeFor, buildAuthUrl, exchangeCode, refreshTokens } from "../src/integrations/oauth";
+import { saveSession } from "../src/auth/authClient";
+import { setServerUrl } from "../src/auth/serverConfig";
 import { spotifyAuthUrl, spotifyFinish, spotifyPlay, spotifyPause, setSpotifyClientId, spotifyConnected, spotifyNowPlaying } from "../src/integrations/spotify";
 
 const mkStore = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), _m: m }; };
@@ -62,6 +64,31 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
   const agent = new Agent(client, "u1");
   const res = await agent.handle("Mande uma mensagem no WhatsApp para a Maria dizendo oi");
   ok(res.actions.every((a) => a.status !== "success"), "pelo chat, sem permissão/confirmação, nada é enviado");
+
+  // ---- envio real pelo servidor (renova a sessão sozinho; Meta/servidor simulados)
+  setServerUrl("https://srv.test");
+  saveSession({ user: { id: "u1", username: "luiz", email: null, display_name: "Luiz" }, access: "OLD", refresh: "R1", sessionId: "s", deviceId: "d" } as any);
+  const srvCalls: string[] = []; let sentBody: any = null; let waConfigured = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: any, init: any) => {
+    const u = String(url); const auth = init?.headers?.authorization ?? "";
+    srvCalls.push(`${init?.method ?? "GET"} ${u.replace("https://srv.test", "")} ${auth}`);
+    if (u.endsWith("/auth/refresh")) return json({ access_token: "NEW", refresh_token: "R2" });
+    if (auth !== "Bearer NEW") return json({ error: "expired", code: "expired" }, 401);
+    if (u.endsWith("/connectors/status")) return json({ whatsapp: { configured: waConfigured, owner: true } });
+    if (u.endsWith("/connectors/whatsapp/send")) { sentBody = JSON.parse(init.body); return json({ id: "wamid.1" }); }
+    return json({}, 404);
+  }) as typeof fetch;
+  r = await messageSend.execute({ to: "Maria", body: "Chego em 10 min" }, ctx);
+  ok(r.ok && /Mensagem enviada pelo WhatsApp/.test(r.message) && sentBody?.to === "5511977776666" && sentBody?.text === "Chego em 10 min" && !/wa\.me/.test(r.message), "com o WhatsApp conectado no servidor: envia de verdade (não só o link)");
+  ok(srvCalls.some((c) => c.startsWith("POST /auth/refresh")) && JSON.parse(ls.getItem("jarvis.session") ?? "{}").access !== "OLD", "token vencido: renova a sessão e tenta de novo, sem pedir login");
+  waConfigured = false;
+  r = await messageSend.execute({ to: "Maria", body: "Oi" }, ctx);
+  ok(r.ok && /NÃO enviei/.test(r.message), "servidor sem credenciais da Meta: volta ao link e avisa que não enviou");
+  globalThis.fetch = (async () => { throw new Error("offline"); }) as any;
+  r = await messageSend.execute({ to: "Maria", body: "Oi" }, ctx);
+  ok(r.ok && /NÃO enviei/.test(r.message), "servidor fora do ar: cai no link com aviso");
+  globalThis.fetch = realFetch; saveSession(null); ls.removeItem("jarvis.server_url");
 
   // ---- OAuth PKCE
   ok(await challengeFor("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") === "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "PKCE: challenge S256 confere com o exemplo da RFC 7636");

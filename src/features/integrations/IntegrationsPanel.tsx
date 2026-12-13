@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Input, useToast } from "@/components/ui";
 import { getAiKey } from "@/ai/config";
-import { getServerUrl } from "@/auth/serverConfig";
-import { loadSession } from "@/auth/authClient";
+import { serverCall } from "@/integrations/serverApi";
+import { WhatsAppBody } from "./WhatsAppPanel";
+import type { WaState } from "./WhatsAppPanel";
 import { getSpotifyClientId, setSpotifyClientId, spotifyAuthUrl, spotifyConnected, spotifyDisconnect, spotifyRedirectUri } from "@/integrations/spotify";
 
 type Tone = "neutral" | "accent" | "success" | "danger";
@@ -23,23 +24,19 @@ function Row({ title, badge, tone, children }: { title: string; badge: string; t
 /** Estado REAL de cada integração. Nada aparece como conectado sem estar. Senhas de contas nunca são pedidas nem guardadas: só login oficial (OAuth) ou chaves/tokens. */
 export function IntegrationsPanel() {
   const toast = useToast();
-  const [wa, setWa] = useState<"checking" | "none" | "ready">("checking");
+  const [wa, setWa] = useState<WaState>("checking");
   const [autoReply, setAutoReply] = useState(false);
   const [cid, setCid] = useState(getSpotifyClientId());
   const [spot, setSpot] = useState(spotifyConnected());
   const hasKey = !!getAiKey();
 
   useEffect(() => {
-    const base = getServerUrl();
-    const s = loadSession();
-    if (!base || !s || s.local || !s.access) return setWa("none");
-    fetch(`${base}/connectors/status`, { headers: { authorization: `Bearer ${s.access}` }, signal: AbortSignal.timeout(5000) })
-      .then((r) => r.json())
-      .then((j: { whatsapp?: { configured?: boolean; autoReply?: boolean } }) => {
-        setWa(j.whatsapp?.configured ? "ready" : "none");
-        setAutoReply(!!j.whatsapp?.autoReply);
-      })
-      .catch(() => setWa("none"));
+    serverCall<{ whatsapp?: { configured?: boolean; owner?: boolean; autoReply?: boolean } }>("GET", "/connectors/status").then((r) => {
+      if (!r || !r.ok) return setWa("noserver");
+      const w = r.json.whatsapp;
+      setWa(w?.configured ? "ready" : w && w.owner === false ? "notowner" : "unconfigured");
+      setAutoReply(!!w?.autoReply);
+    });
   }, []);
 
   const connectSpotify = async () => {
@@ -61,16 +58,10 @@ export function IntegrationsPanel() {
         <p>{hasKey ? "Conectada com a sua chave da Anthropic, guardada só neste aparelho." : "Precisa da sua chave de API da Anthropic. Configure em Mais → IA e autonomia → Conexão com a IA."} Sem a chave, tarefas, lembretes e anotações continuam funcionando.</p>
       </Row>
 
-      <Row title="WhatsApp" badge={wa === "ready" ? "Conectado (servidor)" : "Parcial"} tone={wa === "ready" ? "success" : "accent"}>
-        {wa === "ready" ? (
-          <p>O servidor tem a API oficial do WhatsApp Business configurada: o JARVIS envia de verdade, com a sua confirmação. Resposta automática: {autoReply ? "ligada (só para números que você autorizou)" : "desligada"}.</p>
-        ) : (
-          <>
-            <p><strong>Funciona agora:</strong> “mande uma mensagem para a Maria dizendo…” prepara o WhatsApp com o texto pronto; você toca em enviar. O JARVIS avisa que ainda não enviou.</p>
-            <p><strong>Depende de você:</strong> envio automático e resposta automática exigem um servidor hospedado e uma conta WhatsApp Business (API oficial da Meta). O código do servidor já está pronto; faltam essas credenciais e a hospedagem. Não foi testado contra a Meta real.</p>
-          </>
-        )}
-        <p>Ative “Mensagens” em Mais → Permissões para o JARVIS poder preparar/enviar.</p>
+      <Row title="WhatsApp" badge={wa === "ready" ? (autoReply ? "Conectado · resposta automática ligada" : "Conectado (servidor)") : "Parcial"} tone={wa === "ready" ? "success" : "accent"}>
+        <p><strong>Funciona agora, sem servidor:</strong> “mande uma mensagem para a Maria dizendo…” prepara o WhatsApp com o texto pronto; você toca em enviar. O JARVIS avisa que ainda não enviou. Ative “Mensagens” em Mais → Permissões.</p>
+        {wa === "ready" ? <p><strong>Servidor conectado à API oficial:</strong> o JARVIS envia de verdade, com a sua confirmação.</p> : <p><strong>Depende de você:</strong> envio automático e resposta automática exigem servidor hospedado e conta WhatsApp Business (API oficial da Meta). O código está pronto, mas nunca foi testado contra a Meta real.</p>}
+        <WhatsAppBody state={wa} onChanged={setAutoReply} />
       </Row>
 
       <Row title="Pix" badge="Parcial" tone="accent">

@@ -30,3 +30,5 @@ O servidor (`server/main.ts`) guarda contas, sincroniza os aparelhos, publica ve
 Opcional. Sem estas variáveis o servidor funciona normalmente e o WhatsApp do app continua só preparando a mensagem. Detalhes, estados e o que depende do Luiz: `docs/INTEGRACOES.md`.
 `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `ANTHROPIC_API_KEY`, `WHATSAPP_AUTOREPLY=1`, `WHATSAPP_ALLOWED=5511988887777,…`, `WHATSAPP_OWNER_NAME`.
 Webhook: `https://SEU-SERVIDOR/webhooks/whatsapp`. Rotas autenticadas: `GET /connectors/status`, `POST /connectors/whatsapp/send`.
+
+Variáveis extras: `JARVIS_OWNER` (usuário dono do servidor; padrão: o primeiro cadastrado). Depois de ligar o WhatsApp, o restante (resposta automática, números, limite) é configurado pelo app em Mais → Integrações. Rotas novas (só dono): `GET/PUT /connectors/whatsapp/settings`, `POST /connectors/whatsapp/test`, `GET /connectors/whatsapp/log`. O CORS agora permite `PUT`.

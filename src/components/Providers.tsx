@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DEFAULT_ACCENT, DEFAULT_MODE } from "@/config/theme";
 import { friendlyError } from "@/lib/errors";
@@ -193,6 +193,18 @@ export function Providers({ children }: { children: ReactNode }) {
       window.removeEventListener("online", on);
       document.removeEventListener("visibilitychange", on);
     };
+  }, [data, syncNow]);
+
+  // Depois de uma alteração local, envia logo (em poucos segundos) em vez de esperar os 30 s. Offline: só tenta no ciclo normal.
+  const lastState = useRef(syncStatus.state);
+  lastState.current = syncStatus.state;
+  useEffect(() => {
+    if (!data) return;
+    const t = setInterval(async () => {
+      if (document.hidden || lastState.current === "offline" || lastState.current === "syncing" || loadSession()?.local) return;
+      if ((await data.sync.pending()) > 0) void syncNow();
+    }, 4000);
+    return () => clearInterval(t);
   }, [data, syncNow]);
 
   const begin = useCallback(async (s: StoredSession) => {

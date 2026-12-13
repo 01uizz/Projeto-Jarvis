@@ -126,3 +126,10 @@ Estado: **Corrigido e testado em Chromium real** (build de produção do Next ro
 - **Núcleo animado:** respira e flutua, com estados distintos (aguardando, ouvindo, processando/pensando, executando, armazenando, falando, confirmação, erro, offline). No app reflete o estado real (pensando enquanto responde; "armazenando" só quando a memória foi salva). No site há uma prévia ilustrativa dos estados e entrada suave das seções. Respeita "reduzir movimento". Paleta intacta.
 - **Correções achadas no teste de navegador:** chave Pix extraída de frases naturais ("minha chave Pix é …") e validada; "gere um Pix" não cai mais em pagamento; "mande mensagem para X dizendo Y" separa destinatário e texto.
 - Testes: integrations 41/41, freechat 21/21, whatsapp 21/21, ai 24/24, sync 40/40 e demais suítes verdes; build real do Next; navegador (Chromium) com Anthropic/Spotify simulados.
+
+## Passo 13: WhatsApp configurável pelo app, Pix com QR, núcleo refinado e correção da sincronização
+- **WhatsApp:** configuração da resposta automática, teste de credenciais na Meta, registro de respostas e restrição ao dono do servidor (testes com Meta simulada: whatsapp-settings 21/21). O envio pelo chat usa uma sessão que se renova sozinha (antes falharia depois de 15 min).
+- **Pix:** cartão no chat com copiar e QR code (gerado no aparelho, biblioteca `qrcode` carregada só ao pedir o QR).
+- **Núcleo:** estado "confirmando" quando há ação esperando o seu sim; painel do agente reflete o estado real; no site o brilho acompanha o ponteiro e tocar no núcleo avança a prévia.
+- **Defeitos reais achados só no navegador e corrigidos:** (1) a sincronização com o servidor nunca funcionava no navegador/APK ("Illegal invocation" do `fetch`, o app mostrava Offline); (2) o servidor bloqueava `PUT` no CORS; (3) o envio de WhatsApp usava token sem renovar. Há teste de regressão para (1) e (2).
+- **Sincronização:** alterações locais sobem em poucos segundos (antes até 30 s). Testado no navegador: tarefa criada no aparelho A aparece no B.
