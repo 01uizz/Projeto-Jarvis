@@ -133,3 +133,11 @@ Estado: **Corrigido e testado em Chromium real** (build de produção do Next ro
 - **Núcleo:** estado "confirmando" quando há ação esperando o seu sim; painel do agente reflete o estado real; no site o brilho acompanha o ponteiro e tocar no núcleo avança a prévia.
 - **Defeitos reais achados só no navegador e corrigidos:** (1) a sincronização com o servidor nunca funcionava no navegador/APK ("Illegal invocation" do `fetch`, o app mostrava Offline); (2) o servidor bloqueava `PUT` no CORS; (3) o envio de WhatsApp usava token sem renovar. Há teste de regressão para (1) e (2).
 - **Sincronização:** alterações locais sobem em poucos segundos (antes até 30 s). Testado no navegador: tarefa criada no aparelho A aparece no B.
+
+## Passo 14 — Integrações em cartões, núcleo no chat e linguagem de usuário
+- **Integrações:** 8 cartões (WhatsApp, Pix, Spotify, Google Agenda, Gmail, Notion, GitHub, Anthropic) com ícone, o que o JARVIS poderá fazer, estado real (Conectado / Parcial / Não conectado) e o passo exato que falta. Catálogo em `src/integrations/catalog.ts` (testado: nada aparece conectado sem estar). Agenda, Gmail, Notion e GitHub **ainda não foram construídos** e dizem isso, sem botão falso. Spotify pede confirmação antes de abrir o login oficial.
+- **WhatsApp no chat:** o link `wa.me` virou cartão "Mensagem pronta … ainda não enviada", com botão para conectar o WhatsApp.
+- **Núcleo no chat:** faixa de presença (52 px) com estado real e tempo mínimo de "pensando" (`orbTiming.ts`).
+- **Sem jargão:** `src/lib/actionLabels.ts` traduz ferramentas, selos e status (teste cobre todas as ferramentas).
+- **Acabamento:** QR do Pix rola para a área visível, "Código copiado ✓" no próprio botão, avisos fora do núcleo, desktop mais largo com painel do agente a partir de `lg`, ícone de cada atividade ligado ao conteúdo.
+- Testes: `tests/uxlabels.test.ts` (121 verificações); roteiros de Chromium e2e5/e2e6/e2e7/e2e8 passam.

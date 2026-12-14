@@ -1,5 +1,6 @@
 "use client";
 
+import { describeAction, describeActionShort, toolIcon, toolName } from "@/lib/actionLabels";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "@/components/Providers";
@@ -34,14 +35,6 @@ function greeting(): string {
   return h < 5 ? "Boa madrugada" : h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
-const STATUS_PT: Record<string, string> = {
-  success: "executado",
-  error: "erro",
-  unavailable: "não conectado",
-  denied: "bloqueado",
-  pending_confirmation: "aguardando confirmação",
-  cancelled: "cancelado",
-};
 
 function Section({ title, action, children }: { title: string; action?: { label: string; onClick: () => void }; children: ReactNode }) {
   return (
@@ -150,6 +143,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
         </Button>
       </div>
 
+      <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
       <Section title={`Tarefas pendentes (${data.openTasks})`} action={{ label: "Ver todas", onClick: () => onNavigate("tarefas") }}>
         {data.tasks.length === 0 ? (
           <p className="text-sm text-muted">Nenhuma tarefa pendente.</p>
@@ -208,9 +202,9 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
         ) : (
           data.activity.map((a) => (
             <div key={a.id} className="flex items-baseline justify-between gap-3 text-sm">
-              <span>{a.tool ?? "—"}</span>
+              <span className="flex min-w-0 items-center gap-2"><Icon name={toolIcon(a.tool)} size={14} className="shrink-0 text-muted" />{toolName(a.tool)}</span>
               <span className="text-xs text-muted">
-                {STATUS_PT[a.status ?? ""] ?? a.status} · {formatWhen(a.created_at)}
+                {describeActionShort(a.tool, a.status).text} · {formatWhen(a.created_at)}
               </span>
             </div>
           ))
@@ -219,14 +213,15 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: TabId) => void
 
       <Section title="Status do JARVIS">
         <div className="flex flex-wrap gap-1.5">
-          <Badge tone="success">Banco conectado</Badge>
+          <Badge tone="success">Dados salvos neste aparelho</Badge>
           <Badge tone="accent">{AUTONOMY_LABELS[data.autonomy].name}</Badge>
           <Badge tone={voice.supported ? "success" : "neutral"}>{voice.supported ? "Voz disponível" : "Voz indisponível"}</Badge>
-          <Badge>Push desativado</Badge>
-          <Badge>Nenhuma integração externa</Badge>
+          <Badge>Avisos com o app fechado: desligados</Badge>
+          <Badge>Serviços externos: veja em Mais → Integrações</Badge>
         </div>
         {!voice.supported && voice.reason ? <p className="text-xs text-muted">{voice.reason}</p> : null}
       </Section>
+      </div>
     </div>
   );
 }

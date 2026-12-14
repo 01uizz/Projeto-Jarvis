@@ -23,6 +23,7 @@
     "test:localauth": "tsx --tsconfig tsconfig.json tests/localauth.test.ts",
     "test:freechat": "tsx --tsconfig tsconfig.json tests/freechat.test.ts",
     "test:integrations": "tsx --tsconfig tsconfig.json tests/integrations.test.ts",
+    "test:uxlabels": "tsx --tsconfig tsconfig.json tests/uxlabels.test.ts",
     "test:fetchbinding": "tsx --tsconfig tsconfig.json tests/fetchbinding.test.ts",
     "test:wasettings": "tsx --tsconfig tsconfig.json tests/whatsapp-settings.test.ts",
     "test:whatsapp": "tsx --tsconfig tsconfig.json tests/whatsapp.test.ts",

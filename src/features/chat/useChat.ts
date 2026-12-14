@@ -1,5 +1,6 @@
 "use client";
 
+import { dwellPlan } from "./orbTiming";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/Providers";
 import { coreClient } from "@/core/coreClient";
@@ -85,6 +86,7 @@ export function useChat() {
       setSending(true);
       setError(null);
       setOrbState("thinking");
+      const startedAt = Date.now();
       try {
         const userMsg = await saveMessage(db, user.id, conversationId.current, "user", content);
         setMessages((prev) => [...prev, userMsg]);
@@ -96,7 +98,16 @@ export function useChat() {
           await resolveInternal(pending, reply === "yes", "text");
         } else {
           const history = messages.filter((m) => m.content.trim()).slice(-10).map((m) => ({ role: m.role === "user" ? ("user" as const) : ("assistant" as const), content: m.content }));
-          await appendAssistant(await coreClient.message(db, content, history));
+          const res = await coreClient.message(db, content, history);
+          const reduce = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+          const plan = dwellPlan(Date.now() - startedAt, res.actions.length > 0, reduce);
+          if (plan.thinkMs > 0) await new Promise((r) => setTimeout(r, plan.thinkMs));
+          if (plan.executeMs > 0) {
+            setOrbState("executing");
+            await new Promise((r) => setTimeout(r, plan.executeMs));
+            setOrbState("thinking");
+          }
+          await appendAssistant(res);
         }
       } catch (e) {
         setError(friendlyError(e, "Não consegui enviar essa mensagem. Tente novamente."));

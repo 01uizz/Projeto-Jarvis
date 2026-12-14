@@ -6,6 +6,7 @@ import { useAuth, useTheme } from "@/components/Providers";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Input, Loading, Tabs, useToast } from "@/components/ui";
 import { ACCENT_COLORS } from "@/config/theme";
 import { AIConnectionPanel } from "@/features/ai/AIConnectionPanel";
+import { onNavigate, takePendingSection } from "@/lib/navBus";
 import { IntegrationsPanel } from "@/features/integrations/IntegrationsPanel";
 import { AutomationPanel } from "@/features/automation/AutomationPanel";
 import { FinancePanel } from "@/features/finance/FinancePanel";
@@ -346,7 +347,17 @@ function Panel({ section }: { section: Section }): ReactNode {
 }
 
 export function MoreView() {
-  const [section, setSection] = useState<Section | null>(null);
+  const [section, setSection] = useState<Section | null>(() => (takePendingSection() as Section | null));
+  useEffect(
+    () =>
+      onNavigate((t) => {
+        if (t.section) {
+          takePendingSection();
+          setSection(t.section as Section);
+        }
+      }),
+    [],
+  );
   const current = SECTIONS.find((s) => s.id === section);
 
   if (section && current) {

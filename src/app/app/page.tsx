@@ -1,5 +1,6 @@
 "use client";
 
+import { onNavigate } from "@/lib/navBus";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/Providers";
 import { Loading, ErrorState, useToast } from "@/components/ui";
@@ -50,6 +51,7 @@ function Shell() {
   // O chat é a interface principal; o painel é um toque abaixo. Cada aba recarrega seus dados reais ao abrir.
   const { syncStatus } = useAuth();
   const [tab, setTab] = useState<TabId>("chat");
+  useEffect(() => onNavigate((t) => setTab(t.tab)), []);
   const orbOverride = useOrbOverride();
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [chatKey, setChatKey] = useState(0); // recarrega o chat depois da conversa por voz (as falas ficam no histórico)
@@ -88,11 +90,11 @@ function Shell() {
         </p>
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <main className="min-h-0 flex-1">
+        <main className="min-h-0 flex-1 lg:bg-[radial-gradient(ellipse_70%_45%_at_50%_0%,var(--accent-soft),transparent)]">
           {tab === "chat" ? (
             <ChatView key={chatKey} />
           ) : (
-            <div className="mx-auto h-full w-full max-w-3xl">
+            <div className="mx-auto h-full w-full max-w-3xl lg:max-w-5xl">
               {tab === "inicio" && <DashboardView onNavigate={setTab} />}
               {tab === "tarefas" && <TasksView />}
               {tab === "agenda" && <AgendaView />}

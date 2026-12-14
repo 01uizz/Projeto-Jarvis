@@ -1,34 +1,146 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Badge, Button, Card, Input, useToast } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Input, Modal, useToast } from "@/components/ui";
+import { Icon } from "@/components/ui/icons";
 import { getAiKey } from "@/ai/config";
+import { AIConnectionPanel } from "@/features/ai/AIConnectionPanel";
 import { serverCall } from "@/integrations/serverApi";
+import { buildCatalog, STATUS_LABEL } from "@/integrations/catalog";
+import type { IntegrationCard, IntegrationId, IntegrationStatus } from "@/integrations/catalog";
 import { WhatsAppBody } from "./WhatsAppPanel";
 import type { WaState } from "./WhatsAppPanel";
 import { getSpotifyClientId, setSpotifyClientId, spotifyAuthUrl, spotifyConnected, spotifyDisconnect, spotifyRedirectUri } from "@/integrations/spotify";
 
-type Tone = "neutral" | "accent" | "success" | "danger";
-function Row({ title, badge, tone, children }: { title: string; badge: string; tone: Tone; children: React.ReactNode }) {
+const PILL: Record<IntegrationStatus, string> = {
+  connected: "border-success/40 bg-success/10 text-success",
+  partial: "border-warning/40 bg-warning/10 text-warning",
+  disconnected: "border-border bg-surface-2 text-muted",
+};
+
+function StatusPill({ status, text }: { status: IntegrationStatus; text: string }) {
   return (
-    <Card className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="font-medium">{title}</h3>
-        <Badge tone={tone}>{badge}</Badge>
-      </div>
-      <div className="space-y-2 text-sm text-muted">{children}</div>
-    </Card>
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${PILL[status]}`} data-status={status}>
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+      {text}
+    </span>
   );
 }
 
-/** Estado REAL de cada integração. Nada aparece como conectado sem estar. Senhas de contas nunca são pedidas nem guardadas: só login oficial (OAuth) ou chaves/tokens. */
-export function IntegrationsPanel() {
+function ServiceCard({ card, onOpen }: { card: IntegrationCard; onOpen: () => void }) {
+  return (
+    <article className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4" data-testid={`integration-${card.id}`}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+          <Icon name={card.icon} size={22} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-semibold leading-tight">{card.name}</h3>
+          <div className="mt-1.5">
+            <StatusPill status={card.status} text={card.statusText} />
+          </div>
+        </div>
+      </div>
+      <div>
+        <p className="text-xs font-medium text-muted">O JARVIS passa a poder</p>
+        <ul className="mt-1.5 space-y-1 text-sm">
+          {card.can.map((c) => (
+            <li key={c} className="flex gap-2">
+              <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-accent" aria-hidden />
+              <span>{c}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {card.missing ? (
+        <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs leading-relaxed text-muted">
+          <strong className="font-medium text-text">O que falta: </strong>
+          {card.missing}
+        </p>
+      ) : null}
+      <Button className="mt-auto w-full" variant={card.status === "connected" || !card.built ? "secondary" : "primary"} onClick={onOpen}>
+        {card.action}
+      </Button>
+    </article>
+  );
+}
+
+function SpotifyFlow({ connected, onChange, onClose }: { connected: boolean; onChange: () => void; onClose: () => void }) {
   const toast = useToast();
+  const [cid, setCid] = useState(getSpotifyClientId());
+  const [confirm, setConfirm] = useState(false);
+  const go = async () => {
+    try {
+      setSpotifyClientId(cid);
+      window.location.href = await spotifyAuthUrl();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Não foi possível iniciar a conexão.", "error");
+    }
+  };
+  if (connected) {
+    return (
+      <div className="space-y-3 text-sm">
+        <p>O Spotify está conectado neste aparelho. Você pode pedir “toque…”, “pause” e “próxima”.</p>
+        <Button variant="secondary" onClick={() => { spotifyDisconnect(); onChange(); toast("Spotify desconectado deste aparelho.", "success"); onClose(); }}>Desconectar</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted">Você será levado ao site oficial do Spotify para autorizar. O JARVIS só recebe permissão para controlar a reprodução e <strong className="text-text">nunca vê a sua senha</strong>.</p>
+      <ol className="list-decimal space-y-1.5 pl-5 text-muted">
+        <li>Crie um app grátis em developer.spotify.com/dashboard.</li>
+        <li>Em <em>Redirect URIs</em>, adicione este endereço e salve:</li>
+      </ol>
+      <code className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-xs text-text">{typeof window !== "undefined" ? spotifyRedirectUri() : ""}</code>
+      <ol className="list-decimal space-y-1.5 pl-5 text-muted" start={3}>
+        <li>Em <em>User Management</em>, inclua o seu usuário do Spotify.</li>
+        <li>Cole abaixo o Client ID do app.</li>
+      </ol>
+      <Input label="Client ID do seu app Spotify" value={cid} onChange={(e) => setCid(e.target.value)} autoComplete="off" autoCapitalize="none" />
+      {confirm ? (
+        <div className="space-y-2 rounded-xl border border-accent/50 bg-surface-2 p-3">
+          <p>Abrir o login oficial do Spotify agora?</p>
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={() => setConfirm(false)}>Agora não</Button>
+            <Button className="flex-1" onClick={go}>Sim, abrir o Spotify</Button>
+          </div>
+        </div>
+      ) : (
+        <Button onClick={() => setConfirm(true)} disabled={!cid.trim()}>Conectar com o Spotify</Button>
+      )}
+      <p className="text-xs text-muted">Ainda não foi testado com o Spotify de verdade: depende do seu Client ID e de uma conta Premium.</p>
+    </div>
+  );
+}
+
+function PixDetails() {
+  return (
+    <div className="space-y-3 text-sm text-muted">
+      <p><strong className="text-text">Funciona agora:</strong> peça “gere um Pix de R$ 30” e o JARVIS cria uma cobrança copia e cola (padrão do Banco Central) com QR code, para você receber. Para fixar a sua chave, diga “guarde que minha chave Pix é …”.</p>
+      <p><strong className="text-text">Não conectado:</strong> pagar um Pix pelo JARVIS. Isso exige um banco ou provedor de pagamentos autorizado, e a decisão é sua. Enquanto isso, nenhum pagamento é feito e o JARVIS nunca pede senha, PIN nem códigos de banco.</p>
+    </div>
+  );
+}
+
+function NotBuilt({ card }: { card: IntegrationCard }) {
+  return (
+    <div className="space-y-3 text-sm text-muted">
+      <p><strong className="text-text">Estado:</strong> ainda não foi construído no JARVIS. Por isso não existe botão de conectar: ele não faria nada de verdade.</p>
+      <p><strong className="text-text">Como vai funcionar:</strong> {card.how}</p>
+      <p><strong className="text-text">O que falta:</strong> {card.missing}</p>
+      <p>Quando essa integração for construída, o JARVIS vai mostrar a tela de autorização do próprio serviço aqui dentro, pedir a sua confirmação antes de qualquer ação e permitir revogar a qualquer momento.</p>
+    </div>
+  );
+}
+
+/** Estado REAL de cada integração. Senhas de contas nunca são pedidas nem guardadas: só login oficial (OAuth) ou chaves/tokens que você controla. */
+export function IntegrationsPanel() {
   const [wa, setWa] = useState<WaState>("checking");
   const [autoReply, setAutoReply] = useState(false);
-  const [cid, setCid] = useState(getSpotifyClientId());
   const [spot, setSpot] = useState(spotifyConnected());
-  const hasKey = !!getAiKey();
+  const [hasKey, setHasKey] = useState(!!getAiKey());
+  const [open, setOpen] = useState<IntegrationId | null>(null);
 
   useEffect(() => {
     serverCall<{ whatsapp?: { configured?: boolean; owner?: boolean; autoReply?: boolean } }>("GET", "/connectors/status").then((r) => {
@@ -39,54 +151,40 @@ export function IntegrationsPanel() {
     });
   }, []);
 
-  const connectSpotify = async () => {
-    try {
-      setSpotifyClientId(cid);
-      window.location.href = await spotifyAuthUrl();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Não foi possível iniciar a conexão.", "error");
-    }
+  const cards = useMemo(() => buildCatalog({ aiKey: hasKey, wa, waAutoReply: autoReply, spotifyConnected: spot }), [hasKey, wa, autoReply, spot]);
+  const current = cards.find((c) => c.id === open) ?? null;
+  const close = () => {
+    setOpen(null);
+    setHasKey(!!getAiKey());
   };
+  const connectedCount = cards.filter((c) => c.status === "connected").length;
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">
-        Aqui está o estado real de cada serviço. O JARVIS <strong>nunca pede nem guarda a senha</strong> das suas contas: ele usa o login oficial do serviço (você autoriza no site dele) ou uma chave/token que você controla e pode revogar. Toda ação sensível pede a sua confirmação.
-      </p>
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-border bg-surface p-4">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"><Icon name="shield" size={20} /></span>
+          <div>
+            <p className="text-sm font-medium">{connectedCount} de {cards.length} serviços conectados</p>
+            <p className="mt-1 text-sm text-muted">O JARVIS <strong className="text-text">nunca pede nem guarda a senha</strong> das suas contas. Ele usa o login oficial de cada serviço ou uma chave que você controla e pode revogar. Toda ação sensível pede o seu “sim” antes.</p>
+          </div>
+        </div>
+      </div>
 
-      <Row title="Conversa livre (IA)" badge={hasKey ? "Funciona" : "Falta a chave"} tone={hasKey ? "success" : "neutral"}>
-        <p>{hasKey ? "Conectada com a sua chave da Anthropic, guardada só neste aparelho." : "Precisa da sua chave de API da Anthropic. Configure em Mais → IA e autonomia → Conexão com a IA."} Sem a chave, tarefas, lembretes e anotações continuam funcionando.</p>
-      </Row>
+      <div className="grid gap-3 md:grid-cols-2">
+        {cards.map((c) => (
+          <ServiceCard key={c.id} card={c} onOpen={() => setOpen(c.id)} />
+        ))}
+      </div>
 
-      <Row title="WhatsApp" badge={wa === "ready" ? (autoReply ? "Conectado · resposta automática ligada" : "Conectado (servidor)") : "Parcial"} tone={wa === "ready" ? "success" : "accent"}>
-        <p><strong>Funciona agora, sem servidor:</strong> “mande uma mensagem para a Maria dizendo…” prepara o WhatsApp com o texto pronto; você toca em enviar. O JARVIS avisa que ainda não enviou. Ative “Mensagens” em Mais → Permissões.</p>
-        {wa === "ready" ? <p><strong>Servidor conectado à API oficial:</strong> o JARVIS envia de verdade, com a sua confirmação.</p> : <p><strong>Depende de você:</strong> envio automático e resposta automática exigem servidor hospedado e conta WhatsApp Business (API oficial da Meta). O código está pronto, mas nunca foi testado contra a Meta real.</p>}
-        <WhatsAppBody state={wa} onChanged={setAutoReply} />
-      </Row>
-
-      <Row title="Pix" badge="Parcial" tone="accent">
-        <p><strong>Funciona agora:</strong> “gere um Pix de R$ 30” cria uma cobrança copia-e-cola (padrão do Banco Central) para você receber. Guarde a sua chave dizendo “guarde que minha chave Pix é …”. Nenhum dinheiro é movimentado.</p>
-        <p><strong>Não conectado:</strong> pagar um Pix pelo JARVIS. Isso exige um banco ou provedor de pagamentos autorizado e a sua decisão. Por segurança, pagamentos seguem bloqueados.</p>
-      </Row>
-
-      <Row title="Spotify" badge={spot ? "Conectado" : "Pronto para conectar"} tone={spot ? "success" : "accent"}>
-        <p>Toca, pausa e troca de música pela API oficial. Exige conta Premium e o Spotify aberto em algum aparelho. Login oficial do Spotify; nenhuma senha passa pelo JARVIS.</p>
-        {spot ? (
-          <Button variant="secondary" onClick={() => { spotifyDisconnect(); setSpot(false); toast("Spotify desconectado deste aparelho.", "success"); }}>Desconectar</Button>
-        ) : (
-          <>
-            <p>Primeiro crie um app em developer.spotify.com/dashboard (grátis), adicione este endereço em <em>Redirect URIs</em> e o seu usuário em <em>User Management</em>:</p>
-            <code className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-xs text-text">{typeof window !== "undefined" ? spotifyRedirectUri() : ""}</code>
-            <Input label="Client ID do seu app Spotify" value={cid} onChange={(e) => setCid(e.target.value)} autoComplete="off" autoCapitalize="none" />
-            <Button onClick={connectSpotify} disabled={!cid.trim()}>Conectar com o Spotify</Button>
-            <p className="text-xs">Não testado contra o Spotify real: depende do seu Client ID.</p>
-          </>
-        )}
-      </Row>
-
-      <Row title="Gmail, Google Agenda, Outlook" badge="Não iniciado" tone="neutral">
-        <p>Essa integração ainda não está conectada. O caminho previsto é o login oficial do Google/Microsoft (OAuth), com permissões mínimas, e depende de você criar o projeto no console do Google. Nada é lido nem enviado.</p>
-      </Row>
+      <Modal open={!!current} title={current ? current.name : ""} onClose={close}>
+        {current?.id === "whatsapp" ? <WhatsAppBody state={wa} onChanged={setAutoReply} /> : null}
+        {current?.id === "spotify" ? <SpotifyFlow connected={spot} onChange={() => setSpot(spotifyConnected())} onClose={close} /> : null}
+        {current?.id === "anthropic" ? <AIConnectionPanel /> : null}
+        {current?.id === "pix" ? <PixDetails /> : null}
+        {current && !current.built ? <NotBuilt card={current} /> : null}
+      </Modal>
+      <p className="px-1 text-xs text-muted">Estados: <strong>{STATUS_LABEL.connected}</strong> = funcionando; <strong>{STATUS_LABEL.partial}</strong> = parte funciona e o cartão diz o que falta; <strong>{STATUS_LABEL.disconnected}</strong> = nada é lido nem enviado.</p>
     </div>
   );
 }

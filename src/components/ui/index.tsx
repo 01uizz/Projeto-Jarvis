@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "./icons";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
@@ -180,12 +181,12 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="anim-in safe-bottom max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-border bg-surface p-5 sm:rounded-3xl"
+        className="anim-in safe-bottom max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:max-w-lg border border-border bg-surface p-5 sm:rounded-3xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Fechar" className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface-2">
-            ✕
+            <Icon name="close" size={18} />
           </button>
         </div>
         {children}
@@ -301,7 +302,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 top-3 z-[60] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex flex-col items-center gap-2 px-4 sm:left-auto sm:right-4 sm:top-4 sm:items-end" aria-live="polite">
         {items.map((t) => (
           <div
             key={t.id}

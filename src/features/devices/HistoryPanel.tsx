@@ -1,5 +1,6 @@
 "use client";
 
+import { describeAction, describeActionShort, humanizeKey, humanizeStatus, toolName } from "@/lib/actionLabels";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/Providers";
 import { Badge, Card, EmptyState, ErrorState, Loading, Tabs } from "@/components/ui";
@@ -73,9 +74,9 @@ export function HistoryPanel() {
       ) : (
         rows.map((r) => (
           <Card key={r.id} className="flex items-center justify-between gap-2 !p-3">
-            <span className="text-sm">{r.title}</span>
+            <span className="text-sm">{kind === "acoes" ? toolName(r.title) : humanizeKey(r.title)}</span>
             <span className="flex items-center gap-2 text-xs text-muted">
-              {r.status ? <Badge>{r.status}</Badge> : null}
+              {r.status ? <Badge tone={kind === "acoes" ? describeActionShort(r.title, r.status).tone : "neutral"}>{kind === "acoes" ? describeActionShort(r.title, r.status).text : humanizeStatus(r.status)}</Badge> : null}
               {formatWhen(r.at)}
             </span>
           </Card>

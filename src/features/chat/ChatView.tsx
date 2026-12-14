@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Badge, Button, ErrorState, Loading } from "@/components/ui";
+import { Button, ErrorState, Loading } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { useOrbOverride } from "@/features/voice/orbBus";
 import { CORE_STATE_LABEL } from "@/voice/types";
@@ -10,29 +10,64 @@ import { PIX_RE, PixCard, isValidPixCode } from "./PixCard";
 import { CoreOrb } from "@/features/voice/CoreOrb";
 import { useVoice } from "@/hooks/useVoice";
 import { speak, speechAvailable, stopSpeaking } from "@/services/voice";
-import type { ActionStatus, ChatMessage } from "@/types";
+import type { ChatMessage } from "@/types";
+import { describeAction, toolIcon } from "@/lib/actionLabels";
+import { navigateTo } from "@/lib/navBus";
+import type { CoreState } from "@/voice/types";
 import { useChat } from "./useChat";
-
-const STATUS_LABEL: Record<ActionStatus, { text: string; tone: "success" | "danger" | "neutral" | "accent" }> = {
-  success: { text: "Executado", tone: "success" },
-  error: { text: "Erro", tone: "danger" },
-  unavailable: { text: "Não conectado", tone: "neutral" },
-  denied: { text: "Bloqueado", tone: "danger" },
-  pending_confirmation: { text: "Aguardando confirmação", tone: "accent" },
-  cancelled: { text: "Cancelado", tone: "neutral" },
-};
 
 const URL_RE = /(https?:\/\/[^\s<>"')]+)/g;
 /** Transforma links em toques clicáveis (ex.: WhatsApp com a mensagem pronta). Só http(s). */
 function linkify(text: string): React.ReactNode[] {
-  return text.split(URL_RE).map((part, i) =>
-    i % 2 === 1 ? (
+  return text.split(URL_RE).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const wa = parseWaLink(part);
+    if (wa) return <WhatsAppDraft key={i} phone={wa.phone} text={wa.text} />;
+    return (
       <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline underline-offset-2">
-        {part.startsWith("https://wa.me/") ? "Abrir no WhatsApp" : part}
+        {part}
       </a>
-    ) : (
-      part
-    ),
+    );
+  });
+}
+
+export function parseWaLink(url: string): { phone: string; text: string } | null {
+  const m = url.match(/^https:\/\/wa\.me\/(\d{10,15})(?:\?text=(.*))?$/);
+  if (!m) return null;
+  let text = "";
+  try {
+    text = m[2] ? decodeURIComponent(m[2]) : "";
+  } catch {
+    text = m[2] ?? "";
+  }
+  return { phone: m[1], text };
+}
+
+function formatPhone(d: string): string {
+  const m = d.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `+55 (${m[1]}) ${m[2]}-${m[3]}` : `+${d}`;
+}
+
+/** Mensagem de WhatsApp preparada, mas NÃO enviada (o WhatsApp Business ainda não está conectado ao JARVIS). */
+function WhatsAppDraft({ phone, text }: { phone: string; text: string }) {
+  return (
+    <span className="my-2 block space-y-2 rounded-xl border border-border bg-surface-2 p-3 not-italic" data-testid="whatsapp-draft">
+      <span className="flex items-center gap-2 text-xs font-medium text-muted">
+        <Icon name="message" size={14} />
+        Mensagem pronta para {formatPhone(phone)} · ainda não enviada
+      </span>
+      {text ? <span className="block whitespace-pre-wrap break-words rounded-lg bg-surface px-3 py-2 text-sm">{text}</span> : null}
+      <span className="flex flex-wrap gap-2">
+        <a href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-medium text-accent-contrast">
+          <Icon name="external" size={15} />
+          Abrir no WhatsApp
+        </a>
+        <button type="button" onClick={() => navigateTo({ tab: "mais", section: "integracoes" })} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border px-4 text-sm font-medium text-text hover:bg-surface">
+          <Icon name="plug" size={15} />
+          Conectar o WhatsApp
+        </button>
+      </span>
+    </span>
   );
 }
 
@@ -45,6 +80,13 @@ function renderContent(text: string): React.ReactNode[] {
   });
   return out;
 }
+
+const PILL_TONE = {
+  success: "border-success/40 text-success",
+  danger: "border-danger/40 text-danger",
+  accent: "border-accent/40 text-accent",
+  neutral: "border-border text-muted",
+} as const;
 
 function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve: (m: ChatMessage, approve: boolean) => void; busy: boolean }) {
   const mine = message.role === "user";
@@ -61,18 +103,22 @@ function Bubble({ message, onResolve, busy }: { message: ChatMessage; onResolve:
     <div className="anim-in flex items-start gap-3">
       <span className="mt-1 shrink-0" aria-hidden>
         <span className="pointer-events-none block">
-          <CoreOrb state="idle" size={22} still />
+          <CoreOrb state="idle" size={26} still />
         </span>
       </span>
       <div className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px] leading-7">
         {renderContent(message.content)}
         {actions.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {actions.map((a, i) => (
-              <Badge key={i} tone={STATUS_LABEL[a.status].tone}>
-                {a.tool} · {STATUS_LABEL[a.status].text}
-              </Badge>
-            ))}
+            {actions.map((a, i) => {
+              const d = describeAction(a.tool, a.status);
+              return (
+                <span key={i} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${PILL_TONE[d.tone]}`} data-testid="action-pill">
+                  <Icon name={toolIcon(a.tool)} size={12} />
+                  {d.text}
+                </span>
+              );
+            })}
           </div>
         ) : null}
         {confirmation?.status === "pending" ? (
@@ -103,7 +149,7 @@ function AgentPanel({ messages, sending }: { messages: ChatMessage[]; sending: b
   const pending = messages.filter((m) => m.metadata?.confirmation?.status === "pending").length;
   const orb = useOrbOverride();
   return (
-    <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-background-2/50 p-4 xl:flex" aria-label="Painel do agente">
+    <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-background-2/50 p-4 lg:flex" aria-label="Painel do agente">
       <div>
         <h2 className="text-xs font-medium uppercase text-muted">Agente</h2>
         <p className="mt-2 flex items-center gap-2 text-sm">
@@ -119,18 +165,40 @@ function AgentPanel({ messages, sending }: { messages: ChatMessage[]; sending: b
         ) : (
           <ul className="mt-2 space-y-2">
             {actions.map((a, i) => (
-              <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+              <li key={i} className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
                 <span className="flex min-w-0 items-center gap-2">
-                  <Icon name="activity" size={14} className="shrink-0 text-muted" />
-                  <span className="truncate">{a.tool}</span>
+                  <Icon name={toolIcon(a.tool)} size={14} className="shrink-0 text-accent" />
+                  <span className="min-w-0 leading-snug">{describeAction(a.tool, a.status).text}</span>
                 </span>
-                <Badge tone={STATUS_LABEL[a.status].tone}>{STATUS_LABEL[a.status].text}</Badge>
               </li>
             ))}
           </ul>
         )}
       </div>
     </aside>
+  );
+}
+
+const PRESENCE_TEXT: Partial<Record<CoreState, string>> = {
+  thinking: "Pensando…",
+  processing: "Interpretando…",
+  executing: "Executando…",
+  storing: "Guardando na memória…",
+  listening: "Ouvindo… fale agora",
+  speaking: "Respondendo…",
+  confirming: "Aguardando a sua confirmação",
+  error: "Algo deu errado",
+};
+
+/** O núcleo com presença: maior durante o trabalho, com o movimento do estado real e um texto claro. Fica entre a conversa e a caixa de mensagem para não cobrir a leitura. */
+function Presence({ state }: { state: CoreState }) {
+  return (
+    <div className="anim-in mx-auto flex w-full max-w-3xl items-center gap-4 px-6 py-3" role="status" aria-live="polite" data-testid="core-presence" data-state={state}>
+      <span className="pointer-events-none shrink-0">
+        <CoreOrb state={state} size={52} />
+      </span>
+      <span className="text-sm font-medium text-accent">{PRESENCE_TEXT[state] ?? CORE_STATE_LABEL[state]}</span>
+    </div>
   );
 }
 
@@ -201,7 +269,9 @@ export function ChatView() {
     void send(value);
   };
 
+  const orbOverride = useOrbOverride();
   const listening = voice.state === "listening";
+  const presence: CoreState | null = listening ? "listening" : speaking ? "speaking" : orbOverride ?? (sending ? "thinking" : null);
   const voiceUnavailable = voice.state === "unsupported";
   const voiceProblem = voice.state === "error" || voice.state === "denied" || voiceUnavailable;
   const voiceNote = voiceProblem ? (voice.state === "denied" ? `Sem permissão. ${voice.detail ?? ""}` : voiceUnavailable ? `Indisponível. ${voice.detail ?? ""}` : `Erro. ${voice.detail ?? ""}`) : speaking ? VOICE_LABEL.speaking : VOICE_LABEL[voice.state] ?? null;
@@ -225,7 +295,7 @@ export function ChatView() {
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
+          <div className={`mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 px-4 pb-10 pt-6 ${messages.length > 0 ? "justify-end" : "justify-center"}`}>
             {loading ? (
               <div className="flex justify-center py-10">
                 <Loading label="Carregando conversa" />
@@ -254,17 +324,12 @@ export function ChatView() {
             ) : (
               messages.map((m) => <Bubble key={m.id} message={m} onResolve={resolveConfirmation} busy={sending} />)
             )}
-            {sending ? (
-              <div className="flex items-center gap-3" aria-live="polite">
-                <CoreOrb state="thinking" size={22} />
-                <span className="text-sm text-muted">Pensando…</span>
-              </div>
-            ) : null}
             {error && messages.length > 0 ? <p className="text-center text-sm text-danger">{error}</p> : null}
             <div ref={endRef} />
           </div>
         </div>
 
+        {presence ? <Presence state={presence} /> : null}
         <div className="shrink-0 px-4 pb-4 pt-2">
           <div className="mx-auto w-full max-w-3xl">
             {voiceNote ? (

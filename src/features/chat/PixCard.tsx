@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, useToast } from "@/components/ui";
 import { crc16 } from "@/features/finance/brcode";
 
@@ -16,10 +16,21 @@ export function PixCard({ code }: { code: string }) {
   const toast = useToast();
   const [qr, setQr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const qrRef = useRef<HTMLDivElement>(null);
+  // o QR abre inteiro à vista, sem ficar atrás da caixa de mensagem
+  useEffect(() => {
+    if (qr) qrRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [qr]);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2200);
+    return () => clearTimeout(t);
+  }, [copied]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
-      toast("Código Pix copiado.", "success");
+      setCopied(true);
     } catch {
       toast("Não consegui copiar. Segure no código para selecionar.", "error");
     }
@@ -41,12 +52,14 @@ export function PixCard({ code }: { code: string }) {
       <p className="text-xs font-medium text-muted">Pix copia e cola</p>
       <code className="block max-h-20 overflow-hidden break-all text-xs text-text">{code}</code>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={copy}>Copiar código</Button>
+        <Button onClick={copy} aria-live="polite">{copied ? "Código copiado ✓" : "Copiar código"}</Button>
         <Button variant="secondary" onClick={showQr} disabled={busy}>{qr ? "Ocultar QR" : "Mostrar QR code"}</Button>
       </div>
       {qr ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={qr} alt="QR code do Pix" width={220} height={220} className="rounded-lg bg-white" />
+        <div ref={qrRef} className="flex justify-center pb-1 pt-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt="QR code do Pix" width={220} height={220} className="rounded-lg bg-white" />
+        </div>
       ) : null}
     </div>
   );

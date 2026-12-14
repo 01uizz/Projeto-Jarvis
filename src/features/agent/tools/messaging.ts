@@ -50,7 +50,7 @@ export const messageSend: ToolDefinition = {
       if (r) return { ok: false, status: "error", message: `${r.json.error ?? "O WhatsApp recusou o envio."} Nada foi enviado. Se quiser, abra a conversa com a mensagem pronta: ${link}` };
       return { ok: false, status: "error", message: `Não consegui falar com o servidor. Nada foi enviado. Mensagem pronta no WhatsApp: ${link}` };
     }
-    return { ok: true, status: "success", message: `O WhatsApp Business ainda não está conectado, então NÃO enviei. Preparei a mensagem para ${who.label}: toque no link, o WhatsApp abre com o texto pronto e você toca em enviar.\n${link}` };
+    return { ok: true, status: "success", message: `O WhatsApp ainda não está conectado ao JARVIS, então NÃO enviei. Deixei a mensagem para ${who.label} pronta:\n${link}` };
   },
 };
 
